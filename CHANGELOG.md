@@ -5,6 +5,17 @@ All notable changes to the Klarity (Live Classroom Copilot) project will be docu
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0-phase4] - 2026-10-23
+
+### Added
+- **Phase 4 Ship, Observability & Hardening**:
+  - Live observability telemetry collector (`apps/gateway/src/metrics.js`) exposing both JSON snapshot and standard Prometheus text/plain metrics (`GET /api/metrics`).
+  - Production rate-limiter (`apps/gateway/src/rate_limiter.js`) enforcing per-student limits (max 4 taps per minute, HTTP 429 Retry-After).
+  - Instant interactive demo mode (`POST /api/demo/seed`) and 1-click web UI launcher allowing strangers to evaluate the system with preloaded STEM lecture segments.
+  - Deployment blueprints: zero-cost Render configuration (`render.yaml`), Fly.io specification (`fly.toml`), and comprehensive deployment guide (`DEPLOYMENT.md`).
+  - Automated integration test for observability and rate-limiting (`tests/e2e/test_observability.js`).
+  - Updated `LEDGER.md` with Phase 4 commit hash.
+
 ## [0.4.0-phase3] - 2026-10-23
 
 ### Added

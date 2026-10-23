@@ -48,3 +48,7 @@ jobs:
       - name: End-to-End Classroom Integration Flow
         run: |
           node tests/e2e/test_main_flow.js
+
+      - name: Observability & Security Rate Limit Verification
+        run: |
+          node tests/e2e/test_observability.js

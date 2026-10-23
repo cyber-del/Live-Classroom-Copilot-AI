@@ -97,6 +97,7 @@
         <div class="room-entry" id="join-box">
           <input type="text" id="room-code-input" class="input-field" placeholder="Enter 6-char Room Code (e.g. ABC123)" maxlength="6" style="text-transform: uppercase;">
           <button class="primary-btn" onclick="joinRoom()">Join Lecture</button>
+          <button class="primary-btn" style="background: #238636;" onclick="launchDemoMode()">⚡ Instant Demo Mode</button>
         </div>
         <div id="session-info" style="display: none; margin-bottom: 12px; color: var(--success); font-size: 0.9rem;">
           Connected to Session: <strong id="active-session-title">Operating Systems Lecture</strong> (Room: <span id="active-room-badge"></span>)
@@ -223,6 +224,16 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, language: 'en', confidence: 0.98 })
       });
+    }
+
+    async function launchDemoMode() {
+      const res = await fetch('/api/demo/seed', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        document.getElementById('room-code-input').value = data.session.roomCode;
+        await joinRoom();
+        connectTelemetryStream(data.session.sessionId);
+      }
     }
 
     async function joinRoom() {

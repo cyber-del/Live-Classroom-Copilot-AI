@@ -15,6 +15,8 @@ const { TranscriptStore } = require('./transcript_store');
 const { ConfusionAggregator } = require('./confusion_aggregator');
 const { BurstCache } = require('./burst_cache');
 const { ExplainerEngine } = require('./explainer_engine');
+const { MetricsCollector } = require('./metrics');
+const { RateLimiter } = require('./rate_limiter');
 
 const PORT = process.env.PORT || process.argv[2] || 4000;
 const PUBLIC_DIR = path.resolve(__dirname, '../../web/public');
@@ -24,6 +26,8 @@ const transcriptStore = new TranscriptStore();
 const confusionAggregator = new ConfusionAggregator(15000, 5); // 15s bucket, k=5 anonymity
 const burstCache = new BurstCache(15000); // 15s burst cache TTL
 const explainerEngine = new ExplainerEngine();
+const metricsCollector = new MetricsCollector();
+const rateLimiter = new RateLimiter(4, 60); // max 4 taps per student per 60s window
 
 // Active SSE Connections: Map<sessionId, Set<http.ServerResponse>>
 const captionClients = new Map();
@@ -103,14 +107,70 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
+  const reqStartTime = Date.now();
+
   try {
     // ------------------------------------------------------------------------
     // REST API ENDPOINTS
     // ------------------------------------------------------------------------
 
-    // 0. Health Check
+    // 0. Health & Metrics
     if (method === 'GET' && pathname === '/api/health') {
+      metricsCollector.recordRequest(Date.now() - reqStartTime);
       return sendJson(res, 200, { status: 'ok', uptime: process.uptime() });
+    }
+
+    if (method === 'GET' && pathname === '/api/metrics') {
+      metricsCollector.recordRequest(Date.now() - reqStartTime);
+      const accept = req.headers['accept'] || '';
+      if (accept.includes('text/plain')) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4', 'Access-Control-Allow-Origin': '*' });
+        return res.end(metricsCollector.toPrometheusFormat());
+      }
+      return sendJson(res, 200, metricsCollector.getSnapshot());
+    }
+
+    // Interactive Demo Seeder
+    if (method === 'POST' && pathname === '/api/demo/seed') {
+      metricsCollector.recordRequest(Date.now() - reqStartTime);
+      const sessionId = 'sess_demo_live';
+      const roomCode = 'DEMO01';
+
+      const session = {
+        sessionId,
+        roomCode,
+        title: 'Demo Lecture: Operating Systems & Virtual Memory',
+        lecturerId: 'prof_demo',
+        primaryLanguage: 'en',
+        createdAt: Date.now(),
+        isActive: true
+      };
+
+      activeSessions.set(sessionId, session);
+      roomCodes.set(roomCode, sessionId);
+      transcriptStore.initSession(sessionId);
+
+      // Register 5 simulated students for k-anonymity
+      for (let i = 1; i <= 5; i++) {
+        confusionAggregator.recordTap(sessionId, `demo_student_${i}`);
+      }
+
+      // Pre-seed realistic lecture segments
+      const demoLines = [
+        "Welcome class. Today we will examine how virtual memory handles page faults.",
+        "When a program requests a memory address not in physical RAM, the MMU raises a page fault exception.",
+        "The operating system catches this hardware trap and looks for the frame in swap disk space.",
+        "If RAM is completely full, the OS runs page replacement algorithms like LRU or FIFO.",
+        "Once the victim page is evicted and the new page swapped in, the CPU instruction restarts.",
+        "Wait, apologies! Scratch that: page fault trap is handled in kernel mode, not user mode."
+      ];
+
+      for (const line of demoLines) {
+        transcriptStore.appendSegment(sessionId, { text: line, language: 'en', confidence: 0.98 });
+      }
+
+      metricsCollector.recordSession();
+      return sendJson(res, 201, { success: true, session, totalSegments: demoLines.length });
     }
 
     // 1. Create Session (Lecturer)
@@ -132,6 +192,7 @@ const server = http.createServer(async (req, res) => {
       activeSessions.set(sessionId, session);
       roomCodes.set(roomCode, sessionId);
       transcriptStore.initSession(sessionId);
+      metricsCollector.recordSession();
 
       return sendJson(res, 201, { success: true, session });
     }
@@ -168,7 +229,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { success: true, segment });
     }
 
-    // 4. "I'm Lost" Explainer Endpoint (Student with Burst Caching)
+    // 4. "I'm Lost" Explainer Endpoint (Student with Burst Caching & Rate Limiting)
     if (method === 'POST' && pathname.match(/^\/api\/sessions\/([^\/]+)\/explain$/)) {
       const sessionId = pathname.split('/')[3];
       if (!activeSessions.has(sessionId)) {
@@ -179,8 +240,20 @@ const server = http.createServer(async (req, res) => {
       const targetLanguage = body.targetLanguage || 'en';
       const studentToken = body.studentToken || crypto.randomUUID();
 
+      // Enforce per-student rate limiting (max 4 taps/min)
+      const rateCheck = rateLimiter.isAllowed(studentToken);
+      if (!rateCheck.allowed) {
+        metricsCollector.recordRateLimit();
+        res.writeHead(429, { 'Retry-After': String(rateCheck.retryAfter), 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({
+          error: 'Rate limit exceeded: maximum 4 clarification taps per minute.',
+          retryAfterSeconds: rateCheck.retryAfter
+        }));
+      }
+
       // Automatically register tap in confusion aggregator
       confusionAggregator.recordTap(sessionId, studentToken);
+      metricsCollector.recordTap();
       const heatmap = confusionAggregator.getHeatmap(sessionId);
       broadcastSSE(telemetryClients, sessionId, 'heatmap_update', heatmap);
 
@@ -198,6 +271,9 @@ const server = http.createServer(async (req, res) => {
         }
       );
 
+      const latencyMs = Date.now() - reqStartTime;
+      metricsCollector.recordExplain(response.isCached, latencyMs);
+
       return sendJson(res, 200, { success: true, explanation: response });
     }
 
@@ -211,7 +287,18 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
       const studentToken = body.studentToken || crypto.randomUUID();
 
+      const rateCheck = rateLimiter.isAllowed(studentToken);
+      if (!rateCheck.allowed) {
+        metricsCollector.recordRateLimit();
+        res.writeHead(429, { 'Retry-After': String(rateCheck.retryAfter), 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({
+          error: 'Rate limit exceeded: maximum 4 taps per minute.',
+          retryAfterSeconds: rateCheck.retryAfter
+        }));
+      }
+
       const tapResult = confusionAggregator.recordTap(sessionId, studentToken);
+      metricsCollector.recordTap();
       const heatmap = confusionAggregator.getHeatmap(sessionId);
       broadcastSSE(telemetryClients, sessionId, 'heatmap_update', heatmap);
 

@@ -16,6 +16,7 @@
     "test:asr": "python packages/eval/asr_bench.py",
     "test:eval": "python packages/eval/run_eval.py --ci-gate --split held_out_test",
     "test:e2e": "node tests/e2e/test_main_flow.js",
-    "test": "npm run test:integrity && npm run test:asr && npm run test:eval && npm run test:e2e"
+    "test:observability": "node tests/e2e/test_observability.js",
+    "test": "npm run test:integrity && npm run test:asr && npm run eval && npm run test:e2e && npm run test:observability"
   }
 }
