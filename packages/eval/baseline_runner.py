@@ -7,6 +7,11 @@ Logs granular error categories, confidence intervals, and worst-case failure tra
 """
 
 import os
+import sys
+
+# Ensure repository root is on sys.path for direct execution
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
+
 import json
 import argparse
 from typing import Dict, Any, List

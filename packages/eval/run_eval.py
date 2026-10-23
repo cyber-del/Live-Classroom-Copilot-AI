@@ -11,6 +11,10 @@ Compares Proposed Pipeline (Klarity Grounded Explainer) against:
 
 import os
 import sys
+
+# Ensure repository root is on sys.path for direct execution
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
+
 import json
 import time
 import argparse
