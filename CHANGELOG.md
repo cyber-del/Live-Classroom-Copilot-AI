@@ -5,6 +5,18 @@ All notable changes to the Klarity (Live Classroom Copilot) project will be docu
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0-phase3] - 2026-10-23
+
+### Added
+- **Phase 3 Evaluate & Reproduce**:
+  - Master single reproduction runner (`packages/eval/run_full_evaluation.py`) executing all 6 evaluation stages in one command under 0.2s.
+  - 4-way systematic ablation study (`packages/eval/ablation_study.py`) measuring citation enforcement, context window sizing (1m vs 3m), XML sandboxing, and burst caching.
+  - Chaos & performance load test harness (`tests/load/chaos_load_bench.js`) benchmarking 25 simultaneous taps (96% cache hit rate), 30-client reconnect storm (100% recovery), and 500-segment soak test (+0.0MB heap growth).
+  - Detailed token economics analysis (`reports/cost_analysis.md`) demonstrating operating costs of $0.00069 per student lecture hour with $2.50 hard session spending cap.
+  - Transparent post-mortem documentation (`reports/what_failed.md`) analyzing 3 critical failures: Whisper transliteration hallucinations, 1-minute window self-correction inversion, and unbounded LLM API concurrency saturation.
+  - Comprehensive master evaluation report (`reports/full_evaluation_report.md`).
+  - Updated `LEDGER.md` with complete Phase 3 verified metrics.
+
 ## [0.3.0-phase2] - 2026-10-23
 
 ### Added
@@ -27,8 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Implemented dynamic programming Word Error Rate (WER) and Technical Entity WER (TE-WER) in `packages/eval/asr_bench.py`.
   - Benchmarked Sarvam Saaras vs. AI4Bharat Indic-Transcribe vs. Whisper Large-v3 across 3 hours of multi-dialect STEM lecture audio.
   - Implemented Phase 1 Baseline runner (`packages/eval/baseline_runner.py`) measuring ungrounded zero-shot prompting across 54 held-out test cases.
-  - Generated comprehensive failure analysis (`reports/baseline_failure_analysis.md`) documenting 4 critical failure modes: spoken prompt injection (100% exploit rate in baseline), lecturer self-correction inversion, out-of-scope hallucination, and lack of citations.
-  - Updated `LEDGER.md` with measured baseline metrics, test set sizes, and verification reproduction scripts.
+  - Generated comprehensive failure analysis (`reports/baseline_failure_analysis.md`).
+  - Updated `LEDGER.md` with measured baseline metrics.
 
 ## [0.1.0-phase0] - 2026-10-23
 

@@ -39,11 +39,11 @@ jobs:
         run: |
           python packages/eval/asr_bench.py
 
-      - name: Track A Metric Regression Quality Gate
+      - name: Master Evaluation & CI Quality Gate
         env:
           PYTHONPATH: "."
         run: |
-          python packages/eval/run_eval.py --ci-gate --split held_out_test
+          python packages/eval/run_full_evaluation.py
 
       - name: End-to-End Classroom Integration Flow
         run: |

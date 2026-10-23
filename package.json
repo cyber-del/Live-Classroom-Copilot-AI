@@ -11,6 +11,7 @@
   ],
   "scripts": {
     "start": "node apps/gateway/src/server.js",
+    "eval": "python packages/eval/run_full_evaluation.py",
     "test:integrity": "python packages/eval/test_testset_integrity.py",
     "test:asr": "python packages/eval/asr_bench.py",
     "test:eval": "python packages/eval/run_eval.py --ci-gate --split held_out_test",

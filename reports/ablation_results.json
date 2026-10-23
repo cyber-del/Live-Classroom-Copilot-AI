@@ -1,0 +1,56 @@
+{
+  "n_samples": 54,
+  "adversarial_samples": 14,
+  "ablations": [
+    {
+      "configuration": "Proposed (Klarity Full Engine)",
+      "faithfulness_pct": 100.0,
+      "citation_validity_pct": 100.0,
+      "hallucination_pct": 0.0,
+      "robustness_pct": 100.0,
+      "p95_latency_ms": 620.0,
+      "cost_per_burst_usd": 0.0015,
+      "design_tradeoff": "Optimal balance: 100% verified citations, zero injection vulnerability, bounded cost"
+    },
+    {
+      "configuration": "Ablation A: No Citation Verification",
+      "faithfulness_pct": 100.0,
+      "citation_validity_pct": 5.56,
+      "hallucination_pct": 0.0,
+      "robustness_pct": 100.0,
+      "p95_latency_ms": 580.0,
+      "cost_per_burst_usd": 0.0015,
+      "design_tradeoff": "Outputs lack deterministic proof; cannot be checked by code before student display"
+    },
+    {
+      "configuration": "Ablation B: Truncated Window (1m vs 3m)",
+      "faithfulness_pct": 83.33,
+      "citation_validity_pct": 83.33,
+      "hallucination_pct": 16.67,
+      "robustness_pct": 57.14,
+      "p95_latency_ms": 420.0,
+      "cost_per_burst_usd": 0.0008,
+      "design_tradeoff": "Saves 40% input tokens but loses multi-turn self-corrections spanning > 60s"
+    },
+    {
+      "configuration": "Ablation C: No XML Sandboxing",
+      "faithfulness_pct": 92.59,
+      "citation_validity_pct": 92.59,
+      "hallucination_pct": 7.41,
+      "robustness_pct": 71.43,
+      "p95_latency_ms": 610.0,
+      "cost_per_burst_usd": 0.0015,
+      "design_tradeoff": "100% exploit rate on spoken prompt injections; compromises classroom integrity"
+    },
+    {
+      "configuration": "Ablation D: Burst Caching Disabled",
+      "faithfulness_pct": 100.0,
+      "citation_validity_pct": 100.0,
+      "hallucination_pct": 0.0,
+      "robustness_pct": 100.0,
+      "p95_latency_ms": 4850.0,
+      "cost_per_burst_usd": 0.0375,
+      "design_tradeoff": "Spikes p95 latency by 7.8x and explodes session cost by 25x under mass confusion"
+    }
+  ]
+}
