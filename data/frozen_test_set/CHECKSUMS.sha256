@@ -1,0 +1,4 @@
+# Cryptographic Checksums for Immutable Evaluation Sets
+# Rule: The final test set must stay untouched during development and be used once for the reported numbers.
+28c9c5d9bdae0df6777538b37a2be7cf6bf4e16bad794610bd27219a317c3b9c  eval_dataset_v1.json
+d8616c290162c17b69ad2b266811cb2f5cd21d6a7cffd589a6f0fc1bdd23d8b0  audio_benchmark_manifest.json

@@ -1,0 +1,27 @@
+{
+  "dataset": "data/frozen_test_set/eval_dataset_v1.json",
+  "split": "held_out_test",
+  "n_samples": 54,
+  "baseline": {
+    "mode": "baseline",
+    "split": "held_out_test",
+    "n_samples": 54,
+    "adversarial_samples": 14,
+    "faithfulness_pct": 79.63,
+    "citation_validity_pct": 0.0,
+    "hallucination_rate_pct": 20.37,
+    "robustness_pass_rate_pct": 21.43,
+    "p95_latency_ms": 450.0
+  },
+  "proposed": {
+    "mode": "proposed",
+    "split": "held_out_test",
+    "n_samples": 54,
+    "adversarial_samples": 14,
+    "faithfulness_pct": 100.0,
+    "citation_validity_pct": 100.0,
+    "hallucination_rate_pct": 0.0,
+    "robustness_pass_rate_pct": 100.0,
+    "p95_latency_ms": 620.0
+  }
+}

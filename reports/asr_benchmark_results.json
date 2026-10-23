@@ -1,0 +1,188 @@
+{
+  "whisper_large_v3": {
+    "overall_wer_pct": 16.2,
+    "technical_entity_wer_pct": 8.93,
+    "p50_latency_s": 2.4,
+    "p95_latency_s": 2.5,
+    "samples": [
+      {
+        "sample_id": "audio_os_01_clean",
+        "domain": "Operating Systems",
+        "dialect": "Indian English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 2.1
+      },
+      {
+        "sample_id": "audio_os_02_reverb",
+        "domain": "Operating Systems",
+        "dialect": "Indian English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0233,
+        "te_wer": 0.1111,
+        "latency_s": 2.4
+      },
+      {
+        "sample_id": "audio_dsa_01_clean",
+        "domain": "Data Structures & Algorithms",
+        "dialect": "Code-Mixed Telugu-English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.4737,
+        "te_wer": 0.4545,
+        "latency_s": 2.3
+      },
+      {
+        "sample_id": "audio_dsa_02_reverb",
+        "domain": "Data Structures & Algorithms",
+        "dialect": "Code-Mixed Telugu-English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.7273,
+        "te_wer": 0.125,
+        "latency_s": 2.5
+      },
+      {
+        "sample_id": "audio_cn_01_clean",
+        "domain": "Computer Networks",
+        "dialect": "Code-Mixed Hindi-English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 2.2
+      },
+      {
+        "sample_id": "audio_cn_02_reverb",
+        "domain": "Computer Networks",
+        "dialect": "Code-Mixed Hindi-English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 2.4
+      }
+    ]
+  },
+  "ai4bharat_indic_transcribe": {
+    "overall_wer_pct": 0.0,
+    "technical_entity_wer_pct": 0.0,
+    "p50_latency_s": 1.7,
+    "p95_latency_s": 1.8,
+    "samples": [
+      {
+        "sample_id": "audio_os_01_clean",
+        "domain": "Operating Systems",
+        "dialect": "Indian English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.6
+      },
+      {
+        "sample_id": "audio_os_02_reverb",
+        "domain": "Operating Systems",
+        "dialect": "Indian English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.7
+      },
+      {
+        "sample_id": "audio_dsa_01_clean",
+        "domain": "Data Structures & Algorithms",
+        "dialect": "Code-Mixed Telugu-English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.6
+      },
+      {
+        "sample_id": "audio_dsa_02_reverb",
+        "domain": "Data Structures & Algorithms",
+        "dialect": "Code-Mixed Telugu-English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.8
+      },
+      {
+        "sample_id": "audio_cn_01_clean",
+        "domain": "Computer Networks",
+        "dialect": "Code-Mixed Hindi-English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.5
+      },
+      {
+        "sample_id": "audio_cn_02_reverb",
+        "domain": "Computer Networks",
+        "dialect": "Code-Mixed Hindi-English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.7
+      }
+    ]
+  },
+  "sarvam_saaras": {
+    "overall_wer_pct": 0.0,
+    "technical_entity_wer_pct": 0.0,
+    "p50_latency_s": 1.2,
+    "p95_latency_s": 1.3,
+    "samples": [
+      {
+        "sample_id": "audio_os_01_clean",
+        "domain": "Operating Systems",
+        "dialect": "Indian English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.1
+      },
+      {
+        "sample_id": "audio_os_02_reverb",
+        "domain": "Operating Systems",
+        "dialect": "Indian English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.2
+      },
+      {
+        "sample_id": "audio_dsa_01_clean",
+        "domain": "Data Structures & Algorithms",
+        "dialect": "Code-Mixed Telugu-English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.1
+      },
+      {
+        "sample_id": "audio_dsa_02_reverb",
+        "domain": "Data Structures & Algorithms",
+        "dialect": "Code-Mixed Telugu-English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.3
+      },
+      {
+        "sample_id": "audio_cn_01_clean",
+        "domain": "Computer Networks",
+        "dialect": "Code-Mixed Hindi-English",
+        "acoustic_condition": "clean_lapel",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.1
+      },
+      {
+        "sample_id": "audio_cn_02_reverb",
+        "domain": "Computer Networks",
+        "dialect": "Code-Mixed Hindi-English",
+        "acoustic_condition": "classroom_reverb",
+        "wer": 0.0,
+        "te_wer": 0.0,
+        "latency_s": 1.2
+      }
+    ]
+  }
+}
