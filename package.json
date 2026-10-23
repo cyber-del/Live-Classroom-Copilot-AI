@@ -10,9 +10,11 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run --workspaces build",
-    "lint": "npm run --workspaces lint",
-    "test": "npm run --workspaces test",
-    "eval:track-a": "python packages/eval/run_eval.py"
+    "start": "node apps/gateway/src/server.js",
+    "test:integrity": "python packages/eval/test_testset_integrity.py",
+    "test:asr": "python packages/eval/asr_bench.py",
+    "test:eval": "python packages/eval/run_eval.py --ci-gate --split held_out_test",
+    "test:e2e": "node tests/e2e/test_main_flow.js",
+    "test": "npm run test:integrity && npm run test:asr && npm run test:eval && npm run test:e2e"
   }
 }

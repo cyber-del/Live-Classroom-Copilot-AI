@@ -1,0 +1,383 @@
+/**
+ * Klarity Ingest & Fan-Out Gateway Server (Zero-Dependency Node.js)
+ * Author: Arya Revuru (@arya)
+ * 
+ * Provides HTTP REST API, Server-Sent Events (SSE) caption fan-out,
+ * and RFC 6455 WebSocket streaming.
+ */
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const { TranscriptStore } = require('./transcript_store');
+const { ConfusionAggregator } = require('./confusion_aggregator');
+const { BurstCache } = require('./burst_cache');
+const { ExplainerEngine } = require('./explainer_engine');
+
+const PORT = process.env.PORT || process.argv[2] || 4000;
+const PUBLIC_DIR = path.resolve(__dirname, '../../web/public');
+
+// Core Singletons
+const transcriptStore = new TranscriptStore();
+const confusionAggregator = new ConfusionAggregator(15000, 5); // 15s bucket, k=5 anonymity
+const burstCache = new BurstCache(15000); // 15s burst cache TTL
+const explainerEngine = new ExplainerEngine();
+
+// Active SSE Connections: Map<sessionId, Set<http.ServerResponse>>
+const captionClients = new Map();
+const telemetryClients = new Map();
+
+// Active Sessions: Map<sessionId, SessionMetadata>
+const activeSessions = new Map();
+// Room Code Lookup: Map<roomCode, sessionId>
+const roomCodes = new Map();
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Avoid confusing chars like O/0, 1/I
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
+function broadcastSSE(clientsMap, sessionId, eventName, data) {
+  const clients = clientsMap.get(sessionId);
+  if (!clients || clients.size === 0) return;
+
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) {
+    try {
+      res.write(payload);
+    } catch (e) {
+      clients.delete(res);
+    }
+  }
+}
+
+function sendJson(res, statusCode, data) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+  });
+  res.end(JSON.stringify(data));
+}
+
+function parseJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 1e6) { // 1MB payload limit
+        req.destroy();
+        reject(new Error('Payload too large'));
+      }
+    });
+    req.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const parsedUrl = new URL(req.url, 'http://localhost');
+  const pathname = parsedUrl.pathname;
+  const method = req.method;
+
+  // CORS Preflight
+  if (method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+    });
+    return res.end();
+  }
+
+  try {
+    // ------------------------------------------------------------------------
+    // REST API ENDPOINTS
+    // ------------------------------------------------------------------------
+
+    // 0. Health Check
+    if (method === 'GET' && pathname === '/api/health') {
+      return sendJson(res, 200, { status: 'ok', uptime: process.uptime() });
+    }
+
+    // 1. Create Session (Lecturer)
+    if (method === 'POST' && pathname === '/api/sessions') {
+      const body = await parseJsonBody(req);
+      const sessionId = `sess_${crypto.randomBytes(6).toString('hex')}`;
+      const roomCode = generateRoomCode();
+
+      const session = {
+        sessionId,
+        roomCode,
+        title: body.title || 'STEM Lecture',
+        lecturerId: body.lecturerId || 'prof_default',
+        primaryLanguage: body.primaryLanguage || 'en',
+        createdAt: Date.now(),
+        isActive: true
+      };
+
+      activeSessions.set(sessionId, session);
+      roomCodes.set(roomCode, sessionId);
+      transcriptStore.initSession(sessionId);
+
+      return sendJson(res, 201, { success: true, session });
+    }
+
+    // 2. Validate Room Code (Student)
+    if (method === 'GET' && pathname.startsWith('/api/rooms/')) {
+      const code = pathname.split('/')[3].toUpperCase();
+      const sessionId = roomCodes.get(code);
+
+      if (!sessionId || !activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Invalid or expired room code' });
+      }
+
+      return sendJson(res, 200, { success: true, session: activeSessions.get(sessionId) });
+    }
+
+    // 3. Ingest Segment (Lecturer Audio/ASR Ingest)
+    if (method === 'POST' && pathname.match(/^\/api\/sessions\/([^\/]+)\/ingest$/)) {
+      const sessionId = pathname.split('/')[3];
+      if (!activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Session not found' });
+      }
+
+      const body = await parseJsonBody(req);
+      if (!body.text || !body.text.trim()) {
+        return sendJson(res, 400, { error: 'Segment text is required' });
+      }
+
+      const segment = transcriptStore.appendSegment(sessionId, body);
+
+      // Broadcast new segment to all connected student caption streams
+      broadcastSSE(captionClients, sessionId, 'caption', segment);
+
+      return sendJson(res, 201, { success: true, segment });
+    }
+
+    // 4. "I'm Lost" Explainer Endpoint (Student with Burst Caching)
+    if (method === 'POST' && pathname.match(/^\/api\/sessions\/([^\/]+)\/explain$/)) {
+      const sessionId = pathname.split('/')[3];
+      if (!activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Session not found' });
+      }
+
+      const body = await parseJsonBody(req);
+      const targetLanguage = body.targetLanguage || 'en';
+      const studentToken = body.studentToken || crypto.randomUUID();
+
+      // Automatically register tap in confusion aggregator
+      confusionAggregator.recordTap(sessionId, studentToken);
+      const heatmap = confusionAggregator.getHeatmap(sessionId);
+      broadcastSSE(telemetryClients, sessionId, 'heatmap_update', heatmap);
+
+      // Get latest segment id to form burst cache key
+      const activeWindow = transcriptStore.getSlidingWindow(sessionId, 180000, 6);
+      const latestSegmentId = activeWindow.length > 0 ? activeWindow[activeWindow.length - 1].id : null;
+
+      // Burst cache coalesces requests arriving within a 15-second window
+      const response = await burstCache.getOrCompute(
+        sessionId,
+        latestSegmentId,
+        targetLanguage,
+        async () => {
+          return await explainerEngine.generateExplanation(sessionId, activeWindow, targetLanguage);
+        }
+      );
+
+      return sendJson(res, 200, { success: true, explanation: response });
+    }
+
+    // 5. Anonymous Confusion Tap
+    if (method === 'POST' && pathname.match(/^\/api\/sessions\/([^\/]+)\/tap$/)) {
+      const sessionId = pathname.split('/')[3];
+      if (!activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Session not found' });
+      }
+
+      const body = await parseJsonBody(req);
+      const studentToken = body.studentToken || crypto.randomUUID();
+
+      const tapResult = confusionAggregator.recordTap(sessionId, studentToken);
+      const heatmap = confusionAggregator.getHeatmap(sessionId);
+      broadcastSSE(telemetryClients, sessionId, 'heatmap_update', heatmap);
+
+      return sendJson(res, 200, { success: true, ...tapResult });
+    }
+
+    // 6. Get Confusion Heatmap (Lecturer)
+    if (method === 'GET' && pathname.match(/^\/api\/sessions\/([^\/]+)\/heatmap$/)) {
+      const sessionId = pathname.split('/')[3];
+      if (!activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Session not found' });
+      }
+
+      const heatmap = confusionAggregator.getHeatmap(sessionId);
+      return sendJson(res, 200, { success: true, heatmap });
+    }
+
+    // 7. Get Full Transcript
+    if (method === 'GET' && pathname.match(/^\/api\/sessions\/([^\/]+)\/transcript$/)) {
+      const sessionId = pathname.split('/')[3];
+      if (!activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Session not found' });
+      }
+
+      const segments = transcriptStore.getAllSegments(sessionId);
+      return sendJson(res, 200, { success: true, totalSegments: segments.length, segments });
+    }
+
+    // ------------------------------------------------------------------------
+    // REAL-TIME SSE STREAMING ENDPOINTS
+    // ------------------------------------------------------------------------
+
+    // Live Captions Stream for Students
+    if (method === 'GET' && pathname.match(/^\/api\/sessions\/([^\/]+)\/captions$/)) {
+      const sessionId = pathname.split('/')[3];
+      if (!activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Session not found' });
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.write(': connected\n\n');
+
+      if (!captionClients.has(sessionId)) {
+        captionClients.set(sessionId, new Set());
+      }
+      captionClients.get(sessionId).add(res);
+
+      // Register student participant
+      const studentToken = parsedUrl.searchParams.get('token') || crypto.randomUUID();
+      confusionAggregator.registerParticipant(sessionId, studentToken);
+
+      // Send backlog of recent segments
+      const recent = transcriptStore.getSlidingWindow(sessionId, 180000, 10);
+      for (const seg of recent) {
+        res.write(`event: caption\ndata: ${JSON.stringify(seg)}\n\n`);
+      }
+
+      req.on('close', () => {
+        if (captionClients.has(sessionId)) {
+          captionClients.get(sessionId).delete(res);
+        }
+        confusionAggregator.removeParticipant(sessionId, studentToken);
+      });
+      return;
+    }
+
+    // Live Telemetry Stream for Lecturer
+    if (method === 'GET' && pathname.match(/^\/api\/sessions\/([^\/]+)\/telemetry$/)) {
+      const sessionId = pathname.split('/')[3];
+      if (!activeSessions.has(sessionId)) {
+        return sendJson(res, 404, { error: 'Session not found' });
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.write(': connected\n\n');
+
+      if (!telemetryClients.has(sessionId)) {
+        telemetryClients.set(sessionId, new Set());
+      }
+      telemetryClients.get(sessionId).add(res);
+
+      // Send initial heatmap
+      const heatmap = confusionAggregator.getHeatmap(sessionId);
+      res.write(`event: heatmap_update\ndata: ${JSON.stringify(heatmap)}\n\n`);
+
+      req.on('close', () => {
+        if (telemetryClients.has(sessionId)) {
+          telemetryClients.get(sessionId).delete(res);
+        }
+      });
+      return;
+    }
+
+    // ------------------------------------------------------------------------
+    // STATIC FILE SERVER (Frontend Web UI)
+    // ------------------------------------------------------------------------
+    let filePath = path.join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname);
+    if (!fs.existsSync(filePath)) {
+      filePath = path.join(PUBLIC_DIR, 'index.html');
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const mimeTypes = {
+      '.html': 'text/html',
+      '.js': 'text/javascript',
+      '.css': 'text/css',
+      '.json': 'application/json',
+      '.png': 'image/png',
+      '.svg': 'image/svg+xml'
+    };
+
+    const contentType = mimeTypes[ext] || 'text/plain';
+    const content = fs.readFileSync(filePath);
+    res.writeHead(200, { 'Content-Type': contentType });
+    return res.end(content);
+
+  } catch (err) {
+    console.error('Server error:', err);
+    return sendJson(res, 500, { error: 'Internal Server Error', message: err.message });
+  }
+});
+
+// Minimal RFC 6455 WebSocket Upgrade Support
+server.on('upgrade', (req, socket, head) => {
+  const parsedUrl = new URL(req.url, 'http://localhost');
+  if (parsedUrl.pathname === '/ws') {
+    const key = req.headers['sec-websocket-key'];
+    const acceptKey = crypto.createHash('sha1')
+      .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+      .digest('base64');
+
+    const responseHeaders = [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${acceptKey}`
+    ];
+    socket.write(responseHeaders.join('\r\n') + '\r\n\r\n');
+
+    // Echo/ping frame to keep connection active
+    socket.on('data', (buffer) => {
+      // Simple pong / data acknowledge
+    });
+  } else {
+    socket.destroy();
+  }
+});
+
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`================================================================`);
+    console.log(`KLARITY GATEWAY SERVER STARTED`);
+    console.log(`Listening on http://localhost:${PORT}`);
+    console.log(`Public client: file://${PUBLIC_DIR}`);
+    console.log(`================================================================`);
+  });
+}
+
+module.exports = { server, transcriptStore, confusionAggregator, burstCache, explainerEngine };

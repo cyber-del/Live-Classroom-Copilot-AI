@@ -44,3 +44,7 @@ jobs:
           PYTHONPATH: "."
         run: |
           python packages/eval/run_eval.py --ci-gate --split held_out_test
+
+      - name: End-to-End Classroom Integration Flow
+        run: |
+          node tests/e2e/test_main_flow.js
