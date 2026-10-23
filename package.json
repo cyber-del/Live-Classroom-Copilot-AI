@@ -1,0 +1,18 @@
+{
+  "name": "klarity-monorepo",
+  "version": "0.1.0-alpha",
+  "private": true,
+  "description": "Live Multilingual Classroom Copilot & Grounded Explainer",
+  "author": "Arya Revuru (@arya)",
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run --workspaces build",
+    "lint": "npm run --workspaces lint",
+    "test": "npm run --workspaces test",
+    "eval:track-a": "python packages/eval/run_eval.py"
+  }
+}
