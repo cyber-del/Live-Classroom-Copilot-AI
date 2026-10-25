@@ -4,6 +4,10 @@
 *.pem
 *.key
 
+# Logs
+logs/
+*.log
+
 # Node.js
 node_modules/
 npm-debug.log*
