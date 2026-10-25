@@ -10,6 +10,7 @@
 
 const { EventEmitter } = require('events');
 const { server } = require('../../apps/gateway/src/server');
+const { getRealLogLineCount } = require('../../apps/gateway/src/llm/logger');
 
 class MockIncomingMessage extends EventEmitter {
   constructor(method, url, body = null, headers = {}) {
@@ -60,8 +61,13 @@ function dispatch(method, path, body = null, headers = {}) {
 }
 
 async function runObservabilityTest() {
+  const initialLogLines = getRealLogLineCount();
+
   console.log('\n================================================================================');
   console.log('KLARITY PHASE 4: OBSERVABILITY & SECURITY HARDENING TEST');
+  if (process.env.MOCK === '1') {
+    console.log('MODE: MOCK (process.env.MOCK=1 active - using deterministic MockProvider)');
+  }
   console.log('================================================================================\n');
 
   // 1. Interactive Demo Mode Seeding
@@ -112,6 +118,16 @@ async function runObservabilityTest() {
     throw new Error(`Rate limit failed: expected HTTP 429, got ${blockedTap.statusCode}`);
   }
   console.log(`[PASS] 5th spam tap successfully blocked: HTTP 429 (Retry-After: ${blockedTap.headers['Retry-After']}s).`);
+
+  // Verify logs/llm_calls.jsonl line count did not change during observability tests
+  const finalLogLines = getRealLogLineCount();
+  if (finalLogLines !== initialLogLines) {
+    throw new Error(
+      `LOG LEAK INTEGRITY VIOLATION: test_observability altered logs/llm_calls.jsonl! ` +
+      `Line count changed from ${initialLogLines} to ${finalLogLines}.`
+    );
+  }
+  console.log(`[PASS] Log isolation verified: logs/llm_calls.jsonl count unchanged (${initialLogLines}).`);
 
   console.log('\n================================================================================');
   console.log('ALL PHASE 4 OBSERVABILITY & SECURITY TESTS PASSED (Zero Faults)');

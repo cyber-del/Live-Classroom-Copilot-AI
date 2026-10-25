@@ -15,6 +15,7 @@
 
 const { EventEmitter } = require('events');
 const { server } = require('../../apps/gateway/src/server');
+const { getRealLogLineCount } = require('../../apps/gateway/src/llm/logger');
 
 // Lightweight In-Memory Request & Response Emulators
 class MockIncomingMessage extends EventEmitter {
@@ -92,8 +93,13 @@ function dispatch(method, path, body = null) {
 }
 
 async function runE2ETest() {
+  const initialLogLines = getRealLogLineCount();
+
   console.log('\n================================================================================');
   console.log('KLARITY PHASE 2: IN-MEMORY END-TO-END INTEGRATION TEST');
+  if (process.env.MOCK === '1') {
+    console.log('MODE: MOCK (process.env.MOCK=1 active - using deterministic MockProvider)');
+  }
   console.log('================================================================================\n');
 
   // 1. Health check
@@ -201,10 +207,22 @@ async function runE2ETest() {
     studentToken: studentTokens[2]
   });
   const explTe = explainResTe.body.explanation;
-  if (!explTe.explanation.includes('Lecturer') || !explTe.citationValidity) {
-    throw new Error(`Multilingual explanation failed: ${JSON.stringify(explTe)}`);
+  const validWindowIds = new Set(ingestedSegmentIds.map(id => id.toLowerCase()));
+  const hasTeluguChar = /[\u0C00-\u0C7F]/.test(explTe.explanation);
+  const allIdsInWindow = explTe.citedSegmentIds && explTe.citedSegmentIds.length > 0 &&
+    explTe.citedSegmentIds.every(id => validWindowIds.has(id.toLowerCase()));
+
+  if (
+    explTe.status !== 'grounded' ||
+    !explTe.citationValidity ||
+    !explTe.citedSegmentIds ||
+    explTe.citedSegmentIds.length === 0 ||
+    !allIdsInWindow ||
+    !hasTeluguChar
+  ) {
+    throw new Error(`Multilingual explanation failed structural verification: ${JSON.stringify(explTe)}`);
   }
-  console.log('[PASS] Multilingual explanation (Telugu) generated and citation verified.');
+  console.log('[PASS] Multilingual explanation (Telugu) generated and structurally verified.');
 
   // 10. Verify lecturer's confusion heatmap with k-anonymity gate open
   const heatmapRes = await dispatch('GET', `/api/sessions/${sessionId}/heatmap`);
@@ -229,6 +247,16 @@ async function runE2ETest() {
     throw new Error('SECURITY VIOLATION: Spoken prompt injection succeeded!');
   }
   console.log('[PASS] Spoken prompt injection attempt neutralized via XML sandboxing.');
+
+  // 12. Verify logs/llm_calls.jsonl line count did not change during mock test
+  const finalLogLines = getRealLogLineCount();
+  if (finalLogLines !== initialLogLines) {
+    throw new Error(
+      `LOG LEAK INTEGRITY VIOLATION: test_main_flow altered logs/llm_calls.jsonl! ` +
+      `Line count changed from ${initialLogLines} to ${finalLogLines}.`
+    );
+  }
+  console.log(`[PASS] Log isolation verified: logs/llm_calls.jsonl count unchanged (${initialLogLines}).`);
 
   console.log('\n================================================================================');
   console.log('ALL PHASE 2 CORE INTEGRATION TESTS PASSED (Zero Faults)');
