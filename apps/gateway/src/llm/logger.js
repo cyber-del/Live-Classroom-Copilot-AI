@@ -29,9 +29,13 @@ const LOG_FILE = REAL_LOG_FILE;
  * @param {string} params.provider
  * @param {string} params.model
  * @param {string} [params.promptVersion]
+ * @param {number} [params.attempts]
+ * @param {number} [params.timeToFirstTokenMs]
+ * @param {number} [params.totalMs]
+ * @param {number} [params.latencyMs]
+ * @param {number} [params.thinkingTokens]
  * @param {number} [params.inputTokens]
  * @param {number} [params.outputTokens]
- * @param {number} [params.latencyMs]
  * @param {string} params.status
  */
 function logLLMCall({
@@ -40,9 +44,13 @@ function logLLMCall({
   provider,
   model,
   promptVersion = '1.0',
+  attempts = 1,
+  timeToFirstTokenMs = null,
+  totalMs = 0,
+  latencyMs = 0,
+  thinkingTokens = null,
   inputTokens = 0,
   outputTokens = 0,
-  latencyMs = 0,
   status = 'success'
 }) {
   try {
@@ -52,6 +60,7 @@ function logLLMCall({
 
     const providerStr = String(provider || 'unknown').toLowerCase();
     const resolvedMode = mode ? String(mode).toLowerCase() : (providerStr === 'gemini' ? 'live' : 'mock');
+    const finalTotalMs = Math.round(Number(totalMs || latencyMs || 0));
 
     const record = {
       timestamp,
@@ -59,9 +68,17 @@ function logLLMCall({
       provider: String(provider || 'unknown'),
       model: String(model || 'unknown'),
       prompt_version: String(promptVersion),
+      attempts: Number(attempts) || 1,
+      time_to_first_token_ms: (timeToFirstTokenMs !== null && timeToFirstTokenMs !== undefined)
+        ? Math.round(Number(timeToFirstTokenMs))
+        : null,
+      total_ms: finalTotalMs,
+      latency_ms: finalTotalMs, // backward compatibility
+      thinking_token_count: (thinkingTokens !== null && thinkingTokens !== undefined)
+        ? Number(thinkingTokens)
+        : null,
       input_token_count: Number(inputTokens) || 0,
       output_token_count: Number(outputTokens) || 0,
-      latency_ms: Math.round(Number(latencyMs) || 0),
       status: String(status)
     };
 

@@ -1,0 +1,202 @@
+{
+  "case_123": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_090": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_114": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_105": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_148": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_124": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_085": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_082": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_091": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_103": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_078": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_100": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_108": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_095": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_096": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_092": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_143": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_086": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_083": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_150": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_110": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_112": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_101": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_076": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_141": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_088": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_098": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_149": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_115": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_104": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_084": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_093": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_125": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_142": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_107": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_109": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_133": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_134": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_079": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_099": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_111": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_102": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_135": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_113": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_132": {
+    "A": "system",
+    "B": "baseline"
+  },
+  "case_122": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_081": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_097": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_077": {
+    "A": "baseline",
+    "B": "system"
+  },
+  "case_094": {
+    "A": "system",
+    "B": "baseline"
+  }
+}

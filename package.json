@@ -12,7 +12,13 @@
   "scripts": {
     "start": "node apps/gateway/src/server.js",
     "smoke:llm": "node scripts/smoke_llm.js",
+    "bench:latency": "node scripts/bench_latency.js",
     "test:live": "node scripts/test_live.js",
+    "test:unit": "node tests/unit/test_citation_validator.test.js",
+    "eval:real:dry": "node packages/eval/run_real_eval.js --dry-run",
+    "eval:real": "node packages/eval/run_real_eval.js",
+    "label:prepare": "node packages/eval/prepare_human_labels.js",
+    "judge:calibrate": "node packages/eval/run_llm_judge.js",
     "eval": "python packages/eval/run_full_evaluation.py",
     "test:integrity": "python packages/eval/test_testset_integrity.py",
     "test:asr": "python packages/eval/asr_bench.py",
