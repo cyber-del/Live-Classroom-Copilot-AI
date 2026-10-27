@@ -175,6 +175,8 @@ class GeminiProvider extends LLMProvider {
     const requestStartTime = Date.now();
     const promptVersion = options.promptVersion || '1.0';
     const targetModel = options.model || this.model;
+    const runId = options.runId || null;
+    const purpose = options.purpose || 'live';
     const maxRetries = options.maxRetries !== undefined ? options.maxRetries : this.maxRetries;
     const initialBackoff = options.initialBackoffMs || this.initialBackoffMs;
     const configuredTimeout = options.timeoutMs || this.timeoutMs;
@@ -214,6 +216,8 @@ class GeminiProvider extends LLMProvider {
         logLLMCall({
           timestamp: new Date().toISOString(),
           mode: 'live',
+          purpose,
+          runId,
           provider: 'gemini',
           model: targetModel,
           promptVersion,
@@ -261,6 +265,8 @@ class GeminiProvider extends LLMProvider {
             logLLMCall({
               timestamp: new Date().toISOString(),
               mode: 'live',
+              purpose,
+              runId,
               provider: 'gemini',
               model: targetModel,
               promptVersion,
@@ -298,6 +304,8 @@ class GeminiProvider extends LLMProvider {
         logLLMCall({
           timestamp: new Date().toISOString(),
           mode: 'live',
+          purpose,
+          runId,
           provider: 'gemini',
           model: targetModel,
           promptVersion,

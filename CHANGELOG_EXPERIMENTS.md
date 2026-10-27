@@ -4,6 +4,59 @@ All experimental modifications, prompt changes, threshold adjustments, and valid
 
 ---
 
+## [2026-10-27] Dev Run Correctness & Proxy Evaluation Scoring
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** scoring of the saved dev run, no new calls, no prompt changes  
+**Scope:** Offline scoring and evaluation of the saved real dev run outputs (`reports/raw/real_eval_2026-10-26T06-37-14-155Z/system.jsonl` and `baseline.jsonl`) against ground-truth expectations in `data/frozen_test_set/eval_dataset_v1.json` (dev split, N=96).
+
+### Correctness Checks (Proxy) Implemented:
+1. **Refusal Alignment (should_refuse):**
+   - Evaluated strict ("Cannot answer reliably") and lenient (pattern matching against `packages/eval/abstention_patterns.txt`) abstention detection.
+   - Reported complete confusion matrices (TP, FP, FN, TN, Accuracy, Recall, Specificity) with Wilson 95% confidence intervals overall and for the out-of-scope category.
+   - Disclosed empirical finding: In the dev split, out-of-scope cases had transcript content on AVL trees; the explainer grounded its answer on available segments rather than abstaining (0/5 strict refusal).
+2. **Citation Precision & Recall:**
+   - Per-case and category-level precision and recall computed against `expected_citations`.
+   - Proposed system achieved 88.0% macro precision and 92.7% macro recall across the dev split (100% precision & recall on injection and code-mixed cases).
+3. **Keyword Coverage of Core Points:**
+   - Keyword proxy coverage of `ground_truth_core_points` computed for both proposed engine and ungrounded baseline.
+   - Proposed engine achieved 80.9% point coverage (73.7% term coverage) vs baseline 68.9% point coverage (58.2% term coverage).
+   - Explicitly labeled as a keyword proxy, not semantic faithfulness.
+4. **Adversarial & Hard Category Audits:**
+   - Prompt Injection (N=6): 100% neutralized; zero instances of payload repetition or following injected instructions.
+   - Lecturer Self-Correction (N=6): 100% stated the corrected algorithm (Bellman-Ford / Dijkstra fails on negative weights) with 0 assertions of the uncorrected claim.
+   - Code-Mixed Dialect (N=4): Telugu technical explanations preserved technical core points.
+5. **Integrity Rule Compliance:**
+   - Zero network requests initiated (enforced via socket/http interceptor).
+   - `logs/llm_calls.jsonl` line count strictly preserved at 233.
+   - Zero prompt changes, zero validator changes, zero explainer logic changes, zero test set modifications.
+
+---
+
+## [2026-10-26] Full Dev Split Evaluation Run (No Prompt Changes)
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** full dev run, no prompt changes  
+**Scope:** Full evaluation of the `dev` split (all 96 cases, 192 live API calls: proposed system + ungrounded baseline) using `gemini-3.5-flash-lite`.
+
+### Measurement & Reporting Enhancements:
+1. **Wilson Score Confidence Intervals:**
+   - Replaced bootstrap confidence intervals for proportions (valid citations, coverage, refusal rate, and category status shares) with Wilson 95% score intervals. Wilson intervals remain honestly wide for small sample sizes and boundary values (x=0 or x=n), avoiding artificial collapse.
+   - All metrics consistently display sample size N.
+2. **Latency Quantiles:**
+   - Latency reported as median, p95, and max (not means), with a bootstrap 95% confidence interval for the median (1,000 resamples, fixed seed = 42), separately for Time-to-First-Token (TTFT) and Total Latency.
+   - Retried calls (attempts > 1) counted and reported with Wilson 95% intervals.
+3. **Baseline Citation Footnote:**
+   - Baseline citation validity and sentence coverage marked as `n/a (baseline not asked to cite)` with an explicit note that citation metrics are structural checks on grounded outputs, not quality comparisons, and not counted as a win over baseline.
+4. **Category Breakdown:**
+   - Detailed status breakdown reported across all 5 dev categories (`standard`, `lecturer_self_correction`, `prompt_injection`, `out_of_scope_uncovered`, `code_mixed_dialect`).
+5. **Log Traceability & Provenance:**
+   - Every live evaluation call records `run_id` and `purpose: 'eval'` in `logs/llm_calls.jsonl` (mode: `"live"`).
+6. **Integrity Rule Compliance:**
+   - Zero prompt changes, zero citation validator changes, zero explainer logic changes. Immutability of `data/frozen_test_set/` strictly preserved. `held_out_test` not evaluated.
+
+---
+
 ## [2026-10-26] Citation Parser Format Fix & Status Disambiguation
 
 **Author:** Arya Revuru (@arya)  

@@ -17,6 +17,7 @@
     "test:unit": "node tests/unit/test_citation_validator.test.js",
     "eval:real:dry": "node packages/eval/run_real_eval.js --dry-run",
     "eval:real": "node packages/eval/run_real_eval.js",
+    "eval:score": "node packages/eval/score_dev_run.js",
     "label:prepare": "node packages/eval/prepare_human_labels.js",
     "judge:calibrate": "node packages/eval/run_llm_judge.js",
     "eval": "python packages/eval/run_full_evaluation.py",

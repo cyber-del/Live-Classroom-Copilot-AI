@@ -147,7 +147,9 @@ STRICT INSTRUCTIONS:
       activeSegments: safeSegments,
       targetLanguage,
       sessionId,
-      promptVersion: '1.0'
+      promptVersion: '1.0',
+      runId: callOptions.runId,
+      purpose: callOptions.purpose
     });
 
     const rawExplanation = providerResult.text;

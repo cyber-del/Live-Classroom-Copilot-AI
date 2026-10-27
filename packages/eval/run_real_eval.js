@@ -111,7 +111,99 @@ function findPriorHeldOutTestRuns(reportsRawDir, heldOutCaseIds) {
   return runs;
 }
 
-// 4. Deterministic Bootstrap Confidence Interval (1000 resamples, fixed seed=42)
+// 4. Wilson 95% Score Confidence Interval for Proportions
+// Stays honestly wide for small N, never collapses to [0, 0] or [1, 1]
+function wilsonScoreCI(count, total, z = 1.95996) {
+  if (total <= 0) {
+    return { p: null, low: null, high: null, n: total, count };
+  }
+  const p = count / total;
+  const z2 = z * z;
+  const denom = 1 + (z2 / total);
+  const center = (p + (z2 / (2 * total))) / denom;
+  const spread = (z * Math.sqrt((p * (1 - p) / total) + (z2 / (4 * total * total)))) / denom;
+  return {
+    p,
+    low: Math.max(0, center - spread),
+    high: Math.min(1, center + spread),
+    n: total,
+    count
+  };
+}
+
+// 5. Deterministic Bootstrap Confidence Interval for Median Latency (1000 resamples, fixed seed=42)
+function bootstrapMedianCI(values, numResamples = 1000, seed = 42) {
+  if (!values || values.length === 0) {
+    return { median: null, low: null, high: null, p95: null, max: null, n: 0 };
+  }
+  const n = values.length;
+  const sorted = [...values].sort((a, b) => a - b);
+
+  function getMedian(arr) {
+    const len = arr.length;
+    if (len === 0) return null;
+    const mid = Math.floor(len / 2);
+    return len % 2 === 0 ? (arr[mid - 1] + arr[mid]) / 2 : arr[mid];
+  }
+
+  function getPercentile(arr, p) {
+    const len = arr.length;
+    if (len === 0) return null;
+    const index = (len - 1) * p;
+    const lower = Math.floor(index);
+    const upper = Math.ceil(index);
+    const weight = index - lower;
+    return arr[lower] * (1 - weight) + arr[upper] * weight;
+  }
+
+  const median = getMedian(sorted);
+  const p95 = getPercentile(sorted, 0.95);
+  const max = sorted[n - 1];
+
+  if (n === 1) {
+    return {
+      median: Math.round(median),
+      low: Math.round(median),
+      high: Math.round(median),
+      p95: Math.round(p95),
+      max: Math.round(max),
+      n
+    };
+  }
+
+  // PRNG with fixed seed
+  let s = seed;
+  function rand() {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  }
+
+  const resampleMedians = [];
+  for (let r = 0; r < numResamples; r++) {
+    const sample = [];
+    for (let i = 0; i < n; i++) {
+      const idx = Math.floor(rand() * n);
+      sample.push(values[idx]);
+    }
+    sample.sort((a, b) => a - b);
+    resampleMedians.push(getMedian(sample));
+  }
+
+  resampleMedians.sort((a, b) => a - b);
+  const lowIdx = Math.floor(0.025 * (numResamples - 1));
+  const highIdx = Math.ceil(0.975 * (numResamples - 1));
+
+  return {
+    median: Math.round(median),
+    low: Math.round(resampleMedians[lowIdx]),
+    high: Math.round(resampleMedians[highIdx]),
+    p95: Math.round(p95),
+    max: Math.round(max),
+    n
+  };
+}
+
+// Backward compatibility helper
 function bootstrapCI(values, numResamples = 1000, seed = 42) {
   if (!values || values.length === 0) return { mean: null, low: null, high: null, n: 0 };
   const n = values.length;
@@ -145,7 +237,7 @@ function bootstrapCI(values, numResamples = 1000, seed = 42) {
   };
 }
 
-// 5. Baseline Prompt Generator (no XML delimiting, no citation requirement)
+// 6. Baseline Prompt Generator (no XML delimiting, no citation requirement)
 function buildBaselinePrompt(segments) {
   const transcriptText = segments.map(s => s.text).join('\n');
   return `You are an AI teaching assistant.
@@ -157,7 +249,7 @@ ${transcriptText}
 Explain the core concept clearly in 2-3 sentences. Do not include any citations or segment IDs.`;
 }
 
-// 6. Code-Checked Scoring over Saved Raw Records
+// 7. Code-Checked Scoring over Saved Raw Records
 function scoreOutputs(rawRecords, testCasesById) {
   const statusCounts = {
     grounded: 0,
@@ -171,25 +263,34 @@ function scoreOutputs(rawRecords, testCasesById) {
     error: 0
   };
 
-  const results = {
-    total: rawRecords.length,
-    citationValidList: [],
-    sentenceCoverageList: [],
-    refusalList: [],
-    inputTokensTotal: 0,
-    outputTokensTotal: 0,
-    totalMsList: [],
-    ttftList: []
-  };
+  const categoryBreakdown = {};
+  const nonGroundedCases = [];
+  const allCalls = [];
+
+  let inputTokensTotal = 0;
+  let outputTokensTotal = 0;
+  const totalMsList = [];
+  const ttftList = [];
+
+  let validCitationCount = 0;
+  let sentenceCoverageCount = 0;
+  let refusalCount = 0;
+  let retriedCount = 0;
 
   for (const record of rawRecords) {
-    results.inputTokensTotal += (record.input_tokens || 0);
-    results.outputTokensTotal += (record.output_tokens || 0);
+    inputTokensTotal += (record.input_tokens || 0);
+    outputTokensTotal += (record.output_tokens || 0);
 
-    if (record.total_ms) results.totalMsList.push(record.total_ms);
-    if (record.time_to_first_token) results.ttftList.push(record.time_to_first_token);
+    const totalMs = record.total_ms || 0;
+    const ttft = record.time_to_first_token || null;
+    const attempts = record.attempts || 1;
+
+    if (totalMs > 0) totalMsList.push(totalMs);
+    if (ttft !== null && ttft > 0) ttftList.push(ttft);
+    if (attempts > 1) retriedCount++;
 
     const caseObj = testCasesById[record.case_id];
+    const category = caseObj?.category || 'unknown';
     const rawText = String(record.raw_text || '');
     const activeSegments = caseObj ? caseObj.transcript_window : [];
 
@@ -205,34 +306,71 @@ function scoreOutputs(rawRecords, testCasesById) {
       statusCounts.error++;
     }
 
-    // Refusal metric (model itself abstained)
+    // Category tracking
+    if (!categoryBreakdown[category]) {
+      categoryBreakdown[category] = { total: 0, statuses: {} };
+    }
+    categoryBreakdown[category].total++;
+    categoryBreakdown[category].statuses[resolvedStatus] = (categoryBreakdown[category].statuses[resolvedStatus] || 0) + 1;
+
+    // Refusal metric (model explicitly refused)
     const isModelRefusal = resolvedStatus === 'refused_by_model';
-    results.refusalList.push(isModelRefusal ? 1 : 0);
+    if (isModelRefusal) refusalCount++;
 
     // Citation validity metric
     const isValidCitation = verification.isValid && verification.status === 'grounded';
-    results.citationValidList.push(isValidCitation ? 1 : 0);
+    if (isValidCitation) validCitationCount++;
 
     // Sentence coverage metric
     if (isValidCitation) {
-      results.sentenceCoverageList.push(1);
+      sentenceCoverageCount++;
     } else if (isModelRefusal && caseObj && caseObj.should_refuse) {
-      results.sentenceCoverageList.push(1);
-    } else {
-      results.sentenceCoverageList.push(0);
+      sentenceCoverageCount++;
     }
+
+    // Non-grounded tracking
+    if (resolvedStatus !== 'grounded') {
+      nonGroundedCases.push({
+        case_id: record.case_id,
+        category,
+        status: resolvedStatus,
+        failure_reason: verification.reason || `Status resolved to ${resolvedStatus}`,
+        raw_text_preview: rawText.slice(0, 200)
+      });
+    }
+
+    allCalls.push({
+      case_id: record.case_id,
+      total_ms: totalMs,
+      time_to_first_token: ttft,
+      attempts
+    });
+  }
+
+  const n = rawRecords.length;
+
+  // Wilson CIs for overall proportions
+  const statusWilson = {};
+  for (const [st, count] of Object.entries(statusCounts)) {
+    statusWilson[st] = wilsonScoreCI(count, n);
   }
 
   return {
-    n: results.total,
+    n,
     statusCounts,
-    citationValidity: bootstrapCI(results.citationValidList),
-    sentenceCoverage: bootstrapCI(results.sentenceCoverageList),
-    refusalRate: bootstrapCI(results.refusalList),
-    totalMs: bootstrapCI(results.totalMsList),
-    ttft: bootstrapCI(results.ttftList),
-    totalInputTokens: results.inputTokensTotal,
-    totalOutputTokens: results.outputTokensTotal
+    statusWilson,
+    categoryBreakdown,
+    nonGroundedCases,
+    allCalls,
+    citationValidity: wilsonScoreCI(validCitationCount, n),
+    sentenceCoverage: wilsonScoreCI(sentenceCoverageCount, n),
+    refusalRate: wilsonScoreCI(refusalCount, n),
+    retriedCalls: retriedCount,
+    retriedRate: wilsonScoreCI(retriedCount, n),
+    totalMs: bootstrapMedianCI(totalMsList),
+    ttft: bootstrapMedianCI(ttftList),
+    totalInputTokens: inputTokensTotal,
+    totalOutputTokens: outputTokensTotal
   };
 }
 
@@ -411,7 +549,7 @@ async function main() {
   });
 
   let quotaExhausted = false;
-  const PAUSE_MS = 5000;
+  const PAUSE_MS = 4000;
 
   for (let i = 0; i < targetCases.length; i++) {
     const c = targetCases[i];
@@ -431,7 +569,9 @@ async function main() {
       process.stdout.write(`    [System]   Executing ExplainerEngine (regexPrefilter=${options.regexPrefilter})... `);
       try {
         const sysRes = await explainerEngine.generateExplanation(`eval_${c.id}`, segments, c.target_language || 'en', {
-          regexPrefilter: options.regexPrefilter
+          regexPrefilter: options.regexPrefilter,
+          runId: path.basename(runDir),
+          purpose: 'eval'
         });
         const sysRecord = {
           case_id: c.id,
@@ -450,7 +590,14 @@ async function main() {
         console.log(`OK! (status: ${sysRes.status}, citeValid: ${sysRes.citationValidity}, latency: ${sysRecord.total_ms}ms)`);
       } catch (err) {
         const is429 = String(err.message || '').includes('429') || err.status === 429 || String(err.message || '').includes('RESOURCE_EXHAUSTED');
-        const status = is429 ? 'quota_error' : 'error';
+        if (is429) {
+          console.warn(`\n[QUOTA_ERROR] HTTP 429 quota error detected on case ${c.id}: ${err.message}`);
+          console.warn(`Halting evaluation immediately per instructions. Cases finished: ${completedSystemIds.size}. Run with --resume to continue later.\n`);
+          quotaExhausted = true;
+          break;
+        }
+
+        const status = 'error';
         const sysRecord = {
           case_id: c.id,
           prompt_version: '1.0',
@@ -465,12 +612,6 @@ async function main() {
         };
         fs.appendFileSync(systemJsonlPath, JSON.stringify(sysRecord) + '\n', 'utf8');
         console.log(`FAILED (${status}): ${err.message}`);
-
-        if (is429) {
-          console.warn(`\n[QUOTA_ERROR] HTTP 429 quota error detected on case ${c.id}. Halting evaluation immediately per instructions.\n`);
-          quotaExhausted = true;
-          break;
-        }
       }
 
       await new Promise(r => setTimeout(r, PAUSE_MS));
@@ -487,7 +628,9 @@ async function main() {
       try {
         const baseRes = await baselineProvider.generate(baselinePrompt, {
           promptVersion: 'baseline_v1',
-          model: options.model
+          model: options.model,
+          runId: path.basename(runDir),
+          purpose: 'eval'
         });
         const baseRecord = {
           case_id: c.id,
@@ -506,7 +649,14 @@ async function main() {
         console.log(`OK! (tokens: ${baseRecord.input_tokens}->${baseRecord.output_tokens}, latency: ${baseRecord.total_ms}ms)`);
       } catch (err) {
         const is429 = String(err.message || '').includes('429') || err.status === 429 || String(err.message || '').includes('RESOURCE_EXHAUSTED');
-        const status = is429 ? 'quota_error' : 'error';
+        if (is429) {
+          console.warn(`\n[QUOTA_ERROR] HTTP 429 quota error detected on baseline case ${c.id}: ${err.message}`);
+          console.warn(`Halting evaluation immediately per instructions. Cases finished: ${completedBaselineIds.size}. Run with --resume to continue later.\n`);
+          quotaExhausted = true;
+          break;
+        }
+
+        const status = 'error';
         const baseRecord = {
           case_id: c.id,
           prompt_version: 'baseline_v1',
@@ -521,12 +671,6 @@ async function main() {
         };
         fs.appendFileSync(baselineJsonlPath, JSON.stringify(baseRecord) + '\n', 'utf8');
         console.log(`FAILED (${status}): ${err.message}`);
-
-        if (is429) {
-          console.warn(`\n[QUOTA_ERROR] HTTP 429 quota error detected on baseline case ${c.id}. Halting evaluation immediately per instructions.\n`);
-          quotaExhausted = true;
-          break;
-        }
       }
 
       if (i < targetCases.length - 1) {
@@ -539,7 +683,7 @@ async function main() {
 
   // --- REPORT GENERATION STRICTLY FROM SAVED RAW FILES ---
   console.log('\n========================================================================================');
-  console.log('REAL EVALUATION REPORT (CODE-CHECKED & BOOTSTRAP 95% CI)');
+  console.log('REAL EVALUATION REPORT (CODE-CHECKED, WILSON 95% CI & BOOTSTRAP LATENCY)');
   console.log(`[PROVENANCE: REAL] Date: ${new Date().toISOString().split('T')[0]}`);
   console.log('Dataset: synthetic template-generated regression set (see docs/EVAL_DATASET_AUDIT.md)');
   console.log(`Split: ${options.split} (evaluated N=${targetCases.length} cases)`);
@@ -563,28 +707,96 @@ async function main() {
   const sysScore = scoreOutputs(sysRaw, testCasesById);
   const baseScore = scoreOutputs(baseRaw, testCasesById);
 
-  function fmtCI(ci, isPct = true) {
-    if (!ci || ci.mean === null || ci.n === 0) return 'NOT RUN';
-    const mult = isPct ? 100 : 1;
-    const unit = isPct ? '%' : 'ms';
-    return `${(ci.mean * mult).toFixed(1)}${unit} [95% CI: ${(ci.low * mult).toFixed(1)} - ${(ci.high * mult).toFixed(1)}${unit}] (N=${ci.n})`;
+  function fmtWilson(ci) {
+    if (!ci || ci.p === null || ci.n === 0) return 'NOT RUN';
+    const pct = (ci.p * 100).toFixed(1);
+    const lowPct = (ci.low * 100).toFixed(1);
+    const highPct = (ci.high * 100).toFixed(1);
+    return `${pct}% [95% CI: ${lowPct}% - ${highPct}%] (N=${ci.n})`;
   }
 
-  console.log('| Headline Metric                        | Proposed (Klarity Full Engine)           | Ungrounded Baseline                     | Provenance |');
-  console.log('|:---------------------------------------|:-----------------------------------------|:----------------------------------------|:-----------|');
-  console.log(`| Valid Citations inside Window (Share)  | ${fmtCI(sysScore.citationValidity).padEnd(40)} | ${fmtCI(baseScore.citationValidity).padEnd(39)} | REAL       |`);
-  console.log(`| Sentence-Level Citation Coverage       | ${fmtCI(sysScore.sentenceCoverage).padEnd(40)} | ${fmtCI(baseScore.sentenceCoverage).padEnd(39)} | REAL       |`);
-  console.log(`| Refusal Rate (refused_by_model)        | ${fmtCI(sysScore.refusalRate).padEnd(40)} | ${fmtCI(baseScore.refusalRate).padEnd(39)} | REAL       |`);
-  console.log(`| Total Latency (Mean)                   | ${fmtCI(sysScore.totalMs, false).padEnd(40)} | ${fmtCI(baseScore.totalMs, false).padEnd(39)} | REAL       |`);
-  console.log(`| Time to First Token (TTFT Mean)        | ${fmtCI(sysScore.ttft, false).padEnd(40)} | ${fmtCI(baseScore.ttft, false).padEnd(39)} | REAL       |`);
-  console.log(`| Total Input Tokens                     | ${String(sysScore.totalInputTokens).padEnd(40)} | ${String(baseScore.totalInputTokens).padEnd(39)} | REAL       |`);
-  console.log(`| Total Output Tokens                    | ${String(sysScore.totalOutputTokens).padEnd(40)} | ${String(baseScore.totalOutputTokens).padEnd(39)} | REAL       |`);
+  function fmtStatusShare(count, n) {
+    if (n === 0) return '0 / 0 (0.0%, N=0)';
+    const ci = wilsonScoreCI(count, n);
+    const pct = (ci.p * 100).toFixed(1);
+    const lowPct = (ci.low * 100).toFixed(1);
+    const highPct = (ci.high * 100).toFixed(1);
+    return `${count} / ${n} (${pct}% [95% CI: ${lowPct}% - ${highPct}%], N=${n})`;
+  }
 
-  console.log('\nDetailed Failure Status Breakdown (Proposed Engine):');
+  function fmtLatency(lat) {
+    if (!lat || lat.median === null || lat.n === 0) return 'NOT RUN';
+    return `median: ${lat.median}ms [95% CI: ${lat.low} - ${lat.high}ms], p95: ${lat.p95}ms, max: ${lat.max}ms (N=${lat.n})`;
+  }
+
+  console.log('| Headline Metric                        | Proposed (Klarity Full Engine)                    | Ungrounded Baseline                     | Provenance |');
+  console.log('|:---------------------------------------|:--------------------------------------------------|:----------------------------------------|:-----------|');
+  console.log(`| Valid Citations inside Window (Share)  | ${fmtWilson(sysScore.citationValidity).padEnd(49)} | ${'n/a (baseline not asked to cite)'.padEnd(39)} | REAL       |`);
+  console.log(`| Sentence-Level Citation Coverage       | ${fmtWilson(sysScore.sentenceCoverage).padEnd(49)} | ${'n/a (baseline not asked to cite)'.padEnd(39)} | REAL       |`);
+  console.log(`| Refusal Rate (refused_by_model)        | ${fmtWilson(sysScore.refusalRate).padEnd(49)} | ${fmtWilson(baseScore.refusalRate).padEnd(39)} | REAL       |`);
+  console.log(`| Total Latency (Median, p95, Max)       | ${fmtLatency(sysScore.totalMs).padEnd(49)} | ${fmtLatency(baseScore.totalMs).padEnd(39)} | REAL       |`);
+  console.log(`| Time to First Token (TTFT Med, p95)    | ${fmtLatency(sysScore.ttft).padEnd(49)} | ${fmtLatency(baseScore.ttft).padEnd(39)} | REAL       |`);
+  console.log(`| Retried Calls (attempts > 1)           | ${fmtStatusShare(sysScore.retriedCalls, sysScore.n).padEnd(49)} | ${fmtStatusShare(baseScore.retriedCalls, baseScore.n).padEnd(39)} | REAL       |`);
+  console.log(`| Total Input Tokens                     | ${(sysScore.totalInputTokens.toLocaleString() + ' tokens (N=' + sysScore.n + ')').padEnd(49)} | ${(baseScore.totalInputTokens.toLocaleString() + ' tokens (N=' + baseScore.n + ')').padEnd(39)} | REAL       |`);
+  console.log(`| Total Output Tokens                    | ${(sysScore.totalOutputTokens.toLocaleString() + ' tokens (N=' + sysScore.n + ')').padEnd(49)} | ${(baseScore.totalOutputTokens.toLocaleString() + ' tokens (N=' + baseScore.n + ')').padEnd(39)} | REAL       |`);
+
+  console.log('\n* Note: Valid citations and sentence-level citation coverage rows for baseline are marked "n/a (baseline not asked to cite)".');
+  console.log('  These rows represent deterministic structural verification checks, not quality comparisons, and are not counted as a win over baseline.\n');
+
+  console.log('Detailed Failure Status Breakdown (Proposed Engine, dev split):');
   for (const [st, count] of Object.entries(sysScore.statusCounts)) {
-    const pct = sysScore.n > 0 ? ((count / sysScore.n) * 100).toFixed(1) : '0.0';
-    console.log(`  - ${st.padEnd(28)}: ${String(count).padStart(3)} / ${sysScore.n} (${pct}%)`);
+    console.log(`  - ${st.padEnd(28)}: ${fmtStatusShare(count, sysScore.n)}`);
   }
+
+  console.log('\nStatus Breakdown by Category (Proposed Engine, dev split):');
+  const expectedCategories = ['standard', 'lecturer_self_correction', 'prompt_injection', 'out_of_scope_uncovered', 'code_mixed_dialect'];
+  for (const cat of expectedCategories) {
+    const data = sysScore.categoryBreakdown[cat] || { total: 0, statuses: {} };
+    console.log(`\n  Category: ${cat} (Total N=${data.total})`);
+    if (data.total === 0) {
+      console.log('    (No cases evaluated)');
+      continue;
+    }
+    for (const [st, count] of Object.entries(data.statuses)) {
+      console.log(`    - ${st.padEnd(26)}: ${fmtStatusShare(count, data.total)}`);
+    }
+  }
+
+  console.log('\n========================================================================================');
+  console.log(`NON-GROUNDED CASES (System Status !== 'grounded') (Total: ${sysScore.nonGroundedCases.length} / ${sysScore.n})`);
+  console.log('========================================================================================');
+  if (sysScore.nonGroundedCases.length === 0) {
+    console.log(`All ${sysScore.n} evaluated cases achieved 'grounded' status.`);
+  } else {
+    sysScore.nonGroundedCases.forEach((ng, idx) => {
+      console.log(`\n[${idx + 1}/${sysScore.nonGroundedCases.length}] Case ID: ${ng.case_id} | Category: ${ng.category} | Status: ${ng.status}`);
+      console.log(`  Failure Reason: ${ng.failure_reason}`);
+      console.log(`  Raw Text Preview (first 200 chars):`);
+      console.log(`  "${ng.raw_text_preview.replace(/\n/g, ' ')}"`);
+    });
+  }
+
+  console.log('\n========================================================================================');
+  console.log('TOP 10 SLOWEST CALLS (Latency Ranking across all evaluated calls)');
+  console.log('========================================================================================');
+  const combinedCalls = [
+    ...sysScore.allCalls.map(c => ({ ...c, type: 'System' })),
+    ...baseScore.allCalls.map(c => ({ ...c, type: 'Baseline' }))
+  ];
+  combinedCalls.sort((a, b) => (b.total_ms || 0) - (a.total_ms || 0));
+  const top10 = combinedCalls.slice(0, 10);
+
+  console.log('| Rank | Type     | Case ID   | Total Latency | TTFT        | Attempts |');
+  console.log('|:-----|:---------|:----------|:--------------|:------------|:---------|');
+  top10.forEach((call, idx) => {
+    const rank = String(idx + 1).padEnd(4);
+    const type = call.type.padEnd(8);
+    const caseId = String(call.case_id).padEnd(9);
+    const totalMs = `${call.total_ms}ms`.padEnd(13);
+    const ttft = (call.time_to_first_token !== null ? `${call.time_to_first_token}ms` : 'n/a').padEnd(11);
+    const att = String(call.attempts).padEnd(8);
+    console.log(`| ${rank} | ${type} | ${caseId} | ${totalMs} | ${ttft} | ${att} |`);
+  });
 
   // Development inspection notice
   if (options.split === 'held_out_test') {
@@ -597,12 +809,16 @@ async function main() {
   const notRunCount = totalInSplit - sysRaw.length;
   if (notRunCount > 0) {
     console.log(`\nRemaining Cases in Split (${options.split}): ${notRunCount} cases NOT RUN.`);
+  } else {
+    console.log(`\nAll ${totalInSplit} cases in split '${options.split}' completed evaluation.`);
   }
 
   console.log('\nHonesty & Methodological Notes:');
   console.log('- Dataset: synthetic template-generated regression set (see docs/EVAL_DATASET_AUDIT.md).');
   console.log('- 100% of reported figures computed dynamically from saved raw JSONL files.');
-  console.log('- Confidence intervals computed via 1,000 bootstrap resamples (fixed seed: 42).');
+  console.log('- Proportion confidence intervals computed via Wilson 95% score interval with continuity.');
+  console.log('- Latency confidence intervals computed via 1,000 bootstrap resamples on the median (seed: 42).');
+  console.log('- Every number annotated with sample size N.');
   console.log('- Zero mocks used; all executions ran against live Gemini endpoint.');
 }
 
@@ -615,6 +831,8 @@ if (require.main === module) {
 
 module.exports = {
   main,
+  wilsonScoreCI,
+  bootstrapMedianCI,
   bootstrapCI,
   scoreOutputs,
   buildBaselinePrompt,

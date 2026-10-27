@@ -26,6 +26,8 @@ const LOG_FILE = REAL_LOG_FILE;
  * @param {Object} params
  * @param {string} [params.timestamp]
  * @param {'live'|'mock'} [params.mode]
+ * @param {string} [params.purpose]
+ * @param {string} [params.runId]
  * @param {string} params.provider
  * @param {string} params.model
  * @param {string} [params.promptVersion]
@@ -41,6 +43,8 @@ const LOG_FILE = REAL_LOG_FILE;
 function logLLMCall({
   timestamp = new Date().toISOString(),
   mode,
+  purpose = 'live',
+  runId = null,
   provider,
   model,
   promptVersion = '1.0',
@@ -65,6 +69,8 @@ function logLLMCall({
     const record = {
       timestamp,
       mode: resolvedMode, // strictly 'live' or 'mock'
+      purpose: purpose ? String(purpose) : 'live',
+      run_id: runId ? String(runId) : null,
       provider: String(provider || 'unknown'),
       model: String(model || 'unknown'),
       prompt_version: String(promptVersion),
