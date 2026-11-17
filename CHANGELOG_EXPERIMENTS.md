@@ -4,6 +4,14 @@ All experimental modifications, prompt changes, threshold adjustments, and valid
 
 ---
 
+## [2026-11-17] Blind Human-Labelling Re-randomization & Citation Stripping
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** eval: re-randomize blind assignment, strip citation markers  
+**Scope:** Re-randomized A/B coin flips using seed 1337 (54.0% flip rate across 50 cases) while preserving the 50 sampled dev cases (sampleSeed=42). Stripped all bracketed citation markers from `system_A_output` and `system_B_output` in `labelling/human_labels_template.csv` to prevent rater blinding leakage. Untracked blinding keys and saved answer mapping solely to `logs/labelling_answer_key.json` (git-ignored). Zero API calls, `logs/llm_calls.jsonl` count unchanged at 233.
+
+---
+
 ## [2026-10-27] Blind Human-Labelling Template Generation
 
 **Author:** Arya Revuru (@arya)  
