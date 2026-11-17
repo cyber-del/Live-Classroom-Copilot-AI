@@ -3,6 +3,7 @@
 .env*.local
 *.pem
 *.key
+labelling/blind_key.json
 
 # Logs
 logs/
