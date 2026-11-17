@@ -55,7 +55,7 @@ function createLCG(seed = 42) {
   };
 }
 
-// 4. Citation Marker Stripper (strips bracketed segment citations for blind rating)
+// 4. Citation Marker & Backtick Stripper (strips bracketed segment citations and code backticks for blind rating)
 function stripCitationMarkers(text) {
   if (!text || typeof text !== 'string') return '';
   return text
@@ -63,6 +63,15 @@ function stripCitationMarkers(text) {
     .replace(/[ ]{2,}/g, ' ')
     .replace(/\s+([.,!?;:])/g, '$1')
     .trim();
+}
+
+function stripBackticks(text) {
+  if (!text || typeof text !== 'string') return '';
+  return text.replace(/`/g, '');
+}
+
+function sanitizeBlindedOutput(text) {
+  return stripBackticks(stripCitationMarkers(text));
 }
 
 // 5. RFC-4180 CSV Escaping
@@ -232,14 +241,14 @@ function prepareHumanLabels(options = {}) {
     if (assignProposedToA) {
       sysAOriginal = proposedText;
       sysBOriginal = baselineText;
-      sysAStripped = stripCitationMarkers(proposedText);
-      sysBStripped = baselineText; // baseline has no citations
+      sysAStripped = sanitizeBlindedOutput(proposedText);
+      sysBStripped = sanitizeBlindedOutput(baselineText);
       countProposedAsA++;
     } else {
       sysAOriginal = baselineText;
       sysBOriginal = proposedText;
-      sysAStripped = baselineText;
-      sysBStripped = stripCitationMarkers(proposedText);
+      sysAStripped = sanitizeBlindedOutput(baselineText);
+      sysBStripped = sanitizeBlindedOutput(proposedText);
       countProposedAsB++;
     }
 
@@ -270,16 +279,38 @@ function prepareHumanLabels(options = {}) {
     csvRows.push(row.map(escapeCsvCell).join(','));
   }
 
-  // 5. Write outputs: ONLY to logs/labelling_answer_key.json (git-ignored) and labelling/human_labels_template.csv
+  // 5. Verify assignment unchanged if key already exists
+  if (fs.existsSync(ANSWER_KEY_PATH)) {
+    try {
+      const existingKey = JSON.parse(fs.readFileSync(ANSWER_KEY_PATH, 'utf8'));
+      let changedCount = 0;
+      for (const c of chosenCases) {
+        if (existingKey[c.id]) {
+          const oldA = existingKey[c.id].system_A || existingKey[c.id].A;
+          const newA = answerKey[c.id].system_A;
+          if (oldA !== newA) changedCount++;
+        }
+      }
+      assert.strictEqual(changedCount, 0, `Assignments changed! ${changedCount} cases differed from existing answer key.`);
+      console.log(`[VERIFY] A/B coin-flip assignments (coinSeed=${coinSeed}) strictly identical to existing key: 0 of ${chosenCases.length} changed.`);
+    } catch (e) {
+      if (e.name === 'AssertionError') throw e;
+    }
+  }
+
+  // 6. Write outputs: ONLY to logs/labelling_answer_key.json (git-ignored) and labelling/human_labels_template.csv
   const csvContent = csvRows.join('\n') + '\n';
   fs.writeFileSync(TEMPLATE_CSV_PATH, csvContent, 'utf8');
   fs.writeFileSync(ANSWER_KEY_PATH, JSON.stringify(answerKey, null, 2), 'utf8');
 
-  // 6. Verify row count
+  // 7. Verify row count and backtick absence
   const parsedRows = countCsvRows(csvContent);
   assert.strictEqual(parsedRows, 51, `Generated CSV must have exactly 51 rows, got ${parsedRows}`);
+  const backtickCount = (csvContent.match(/`/g) || []).length;
+  assert.strictEqual(backtickCount, 0, `Generated CSV must have 0 backticks, found ${backtickCount}`);
+  console.log(`[VERIFY] Backtick characters in ${path.basename(TEMPLATE_CSV_PATH)}: ${backtickCount} (strictly 0).`);
 
-  // 7. Verify log line count unchanged
+  // 8. Verify log line count unchanged
   if (fs.existsSync(LLM_LOG_PATH)) {
     const afterLogLines = fs.readFileSync(LLM_LOG_PATH, 'utf8').trim().split('\n').filter(Boolean).length;
     assert.strictEqual(afterLogLines, beforeLogLines, `logs/llm_calls.jsonl line count modified (${beforeLogLines} -> ${afterLogLines})`);

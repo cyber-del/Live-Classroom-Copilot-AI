@@ -4,6 +4,14 @@ All experimental modifications, prompt changes, threshold adjustments, and valid
 
 ---
 
+## [2026-11-17] Blind Human-Labelling Backtick Stripping
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** eval: strip code backticks from blinded outputs  
+**Scope:** Stripped code backtick characters (`) from `system_A_output` and `system_B_output` in `labelling/human_labels_template.csv` to prevent rater blinding leakage via code formatting styles. Kept original text with backticks and citation markers in `logs/labelling_answer_key.json` (git-ignored). Verified that A/B coin-flip assignments (coinSeed=1337) and sampled cases (sampleSeed=42) remain 100% unchanged. Zero API calls, `logs/llm_calls.jsonl` count unchanged at 233.
+
+---
+
 ## [2026-11-17] Blind Human-Labelling Re-randomization & Citation Stripping
 
 **Author:** Arya Revuru (@arya)  
