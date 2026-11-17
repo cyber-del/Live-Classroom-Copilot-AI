@@ -4,6 +4,27 @@ All experimental modifications, prompt changes, threshold adjustments, and valid
 
 ---
 
+## [2026-10-27] Blind Human-Labelling Template Generation
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** Generated blind human-labelling template for 50 dev cases.  
+**Scope:** Offline reproducible sampling and blinding of 50 dev cases from saved real run outputs (`reports/raw/real_eval_2026-10-26T06-37-14-155Z/system.jsonl` and `baseline.jsonl`).
+
+### Details:
+1. **Sampling & Determinism:**
+   - Sampled 50 cases from the 96 dev split cases using Fisher-Yates shuffle with fixed PRNG seed (`seed=42`).
+2. **Blinding:**
+   - Coin flip per case assigned Proposed Engine to `system_A_output` (27 cases) and `system_B_output` (23 cases), with Baseline filling the opposing column.
+   - Blinding secret answer key saved to `logs/labelling_answer_key.json` (also mirrored in `labelling/blind_key.json`).
+3. **Template CSV:**
+   - Generated `labelling/human_labels_template.csv` with exactly 51 rows (1 header + 50 cases) and 9 required columns: `case_id`, `student_confusion_trigger`, `transcript_window`, `system_A_output`, `system_B_output`, `preferred_system`, `system_A_faithful`, `system_B_faithful`, `human_notes`.
+4. **Integrity Rule Compliance:**
+   - Zero API calls, zero network access.
+   - `logs/llm_calls.jsonl` line count strictly preserved at 233.
+   - Frozen test set (`data/frozen_test_set/`) and held-out test split untouched.
+
+---
+
 ## [2026-10-27] Dev Run Correctness & Proxy Evaluation Scoring
 
 **Author:** Arya Revuru (@arya)  
