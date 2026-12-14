@@ -4,6 +4,22 @@ All experimental modifications, prompt changes, threshold adjustments, and valid
 
 ---
 
+## [2026-12-14] Judge Provider Switch to Groq (`openai/gpt-oss-120b`)
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** Judge provider switch for `npm run judge:calibrate`  
+**Scope:** Judge changed from `gemini-3.6-flash` to `openai/gpt-oss-120b` on Groq because of the Gemini free-tier cap (20 requests/day). 17 of 100 Gemini judgements had been cached and are discarded; no agreement statistic had been computed. Judge prompt unchanged.
+
+---
+
+## [2026-12-12] Judge Model Availability Switch (`gemini-3.8-flash` -> `gemini-3.6-flash`)
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** Judge model switch for `npm run judge:calibrate`  
+**Scope:** Judge model changed from `gemini-3.8-flash` to `gemini-3.6-flash` because of repeated 90 s timeouts and 503s on `case_027` (availability, not results). No kappa had been computed. Judge prompt unchanged.
+
+---
+
 ## [2026-11-17] Blind Human-Labelling Backtick Stripping
 
 **Author:** Arya Revuru (@arya)  

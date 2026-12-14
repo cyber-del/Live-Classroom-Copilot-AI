@@ -22,44 +22,76 @@ if (fs.existsSync(envPath)) {
 }
 
 const { GeminiProvider } = require('../../apps/gateway/src/llm/gemini_provider');
+const { GroqProvider } = require('../../apps/gateway/src/llm/groq_provider');
 
 const LABELLING_DIR = path.resolve(__dirname, '../../labelling');
 const TEMPLATE_CSV_PATH = path.join(LABELLING_DIR, 'human_labels_template.csv');
+const FINAL_LABELS_PATH = path.join(LABELLING_DIR, 'human_labels_final.csv');
 const HUMAN_LABELS_PATH = path.join(LABELLING_DIR, 'human_labels.csv');
 const REPORTS_RAW_DIR = path.resolve(__dirname, '../../reports/raw');
+const LOGS_DIR = path.resolve(__dirname, '../../logs');
+const JUDGE_CACHE_PATH = path.join(LOGS_DIR, 'judge_cache.jsonl');
+const JUDGE_CACHE_GROQ_PATH = path.join(LOGS_DIR, 'judge_cache_groq.jsonl');
 
-// Parse CSV simple line reader handling quotes
+// Parse CSV handling quoted multi-line fields and escaped quotes (RFC 4180)
 function parseCsv(content) {
-  const lines = content.trim().split('\n').filter(Boolean);
-  if (lines.length <= 1) return [];
+  const records = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
 
-  // Parse header
-  const headers = lines[0].split(',').map(h => h.replace(/^"|"$/g, '').trim());
-
-  const rows = [];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    // Simple regex CSV splitter matching quoted cells or unquoted values
-    const cells = [];
-    const re = /(?:^|,)(?:"([^"]*(?:""[^"]*)*)"|([^,]*))/g;
-    let match;
-    while ((match = re.exec(line)) !== null) {
-      if (match[1] !== undefined) {
-        cells.push(match[1].replace(/""/g, '"'));
-      } else if (match[2] !== undefined) {
-        cells.push(match[2]);
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (content[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
       }
-    }
-
-    if (cells.length >= headers.length) {
-      const rowObj = {};
-      for (let j = 0; j < headers.length; j++) {
-        rowObj[headers[j]] = cells[j] ? cells[j].trim() : '';
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(cell);
+        cell = '';
+      } else if (ch === '\r') {
+        if (content[i + 1] === '\n') i++;
+        row.push(cell);
+        records.push(row);
+        row = [];
+        cell = '';
+      } else if (ch === '\n') {
+        row.push(cell);
+        records.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
       }
-      rows.push(rowObj);
     }
   }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    records.push(row);
+  }
 
+  if (records.length <= 1) return [];
+  const headers = records[0].map(h => h.trim());
+  const rows = [];
+  for (let r = 1; r < records.length; r++) {
+    const rec = records[r];
+    if (rec.length === 1 && rec[0] === '') continue;
+    const rowObj = {};
+    for (let j = 0; j < headers.length; j++) {
+      rowObj[headers[j]] = rec[j] !== undefined ? rec[j].trim() : '';
+    }
+    rows.push(rowObj);
+  }
   return rows;
 }
 
@@ -98,7 +130,9 @@ function computeCohenKappa(humanList, judgeList) {
 
 async function runJudgeCalibration() {
   // 1. Check for human labels file
-  const activeLabelsPath = fs.existsSync(HUMAN_LABELS_PATH) ? HUMAN_LABELS_PATH : TEMPLATE_CSV_PATH;
+  const activeLabelsPath = fs.existsSync(FINAL_LABELS_PATH)
+    ? FINAL_LABELS_PATH
+    : (fs.existsSync(HUMAN_LABELS_PATH) ? HUMAN_LABELS_PATH : TEMPLATE_CSV_PATH);
   if (!fs.existsSync(activeLabelsPath)) {
     console.log(`Human labels file (${path.basename(TEMPLATE_CSV_PATH)}) is empty or incomplete. Please complete human labels before running judge calibration.`);
     process.exit(0);
@@ -113,10 +147,10 @@ async function runJudgeCalibration() {
     process.exit(0);
   }
 
-  const completedRows = rows.filter(r => 
-    r.supported_by_cited_segments && r.supported_by_cited_segments.trim().length > 0 &&
-    r.contains_unsupported_claim && r.contains_unsupported_claim.trim().length > 0 &&
-    r.clear && r.clear.trim().length > 0
+  const completedRows = rows.filter(r =>
+    r.preferred_system && r.preferred_system.trim().length > 0 &&
+    r.system_A_faithful && r.system_A_faithful.trim().length > 0 &&
+    r.system_B_faithful && r.system_B_faithful.trim().length > 0
   );
 
   if (completedRows.length === 0 || completedRows.length < rows.length) {
@@ -125,18 +159,23 @@ async function runJudgeCalibration() {
   }
 
   // 2. Validate models: Judge model must differ from explainer model
+  const judgeProviderName = (process.env.JUDGE_PROVIDER || 'groq').trim().toLowerCase();
   const explainerModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-  const judgeModel = process.env.GEMINI_JUDGE_MODEL || 'gemini-3.8-flash';
+  const judgeModel = judgeProviderName === 'groq'
+    ? (process.env.GROQ_JUDGE_MODEL || 'openai/gpt-oss-120b')
+    : (process.env.GEMINI_JUDGE_MODEL || 'gemini-3.8-flash');
+  const activeCachePath = judgeProviderName === 'groq' ? JUDGE_CACHE_GROQ_PATH : JUDGE_CACHE_PATH;
 
-  if (judgeModel.trim().toLowerCase() === explainerModel.trim().toLowerCase()) {
-    console.error(`[FATAL] GEMINI_JUDGE_MODEL (${judgeModel}) must differ from the explainer model (${explainerModel}) to prevent self-preference bias.`);
+  if (judgeModel.trim().toLowerCase() === explainerModel.trim().toLowerCase() || judgeModel.trim().toLowerCase() === 'gemini-3.5-flash-lite') {
+    console.error(`[FATAL] Judge model (${judgeModel}) must differ from the generator model (${explainerModel} / gemini-3.5-flash-lite) to prevent self-preference bias.`);
     process.exit(1);
   }
 
   console.log('========================================================================================');
   console.log('KLARITY LLM JUDGE CALIBRATION');
   console.log(`[PROVENANCE: REAL] Date: ${new Date().toISOString().split('T')[0]}`);
-  console.log(`Judge Model:    ${judgeModel}`);
+  console.log(`Judge Provider:  ${judgeProviderName}`);
+  console.log(`Judge Model:     ${judgeModel} (confirmed != generator gemini-3.5-flash-lite)`);
   console.log(`Explainer Model: ${explainerModel}`);
   console.log(`Completed Human Labels: ${completedRows.length} cases`);
   console.log('========================================================================================\n');
@@ -144,73 +183,138 @@ async function runJudgeCalibration() {
   if (!fs.existsSync(REPORTS_RAW_DIR)) {
     fs.mkdirSync(REPORTS_RAW_DIR, { recursive: true });
   }
+  if (!fs.existsSync(LOGS_DIR)) {
+    fs.mkdirSync(LOGS_DIR, { recursive: true });
+  }
+
+  // Load resumable judge cache (keyed by case_id + side + judge_model)
+  const cacheMap = new Map();
+  if (fs.existsSync(activeCachePath)) {
+    const cacheLines = fs.readFileSync(activeCachePath, 'utf8').split('\n').filter(Boolean);
+    for (const line of cacheLines) {
+      try {
+        const rec = JSON.parse(line);
+        if (rec.case_id && rec.side && rec.judge_model === judgeModel) {
+          cacheMap.set(`${rec.case_id}::${rec.side}::${rec.judge_model}`, rec);
+        }
+      } catch (_) {}
+    }
+  }
+  console.log(`Loaded ${cacheMap.size} cached judge results from ${activeCachePath}`);
 
   const timestampIso = new Date().toISOString().replace(/[:.]/g, '-');
   const judgeLogPath = path.join(REPORTS_RAW_DIR, `judge_${timestampIso}.jsonl`);
 
-  const judgeProvider = new GeminiProvider({
-    model: judgeModel,
-    maxRetries: 1
-  });
+  const judgeProvider = judgeProviderName === 'groq'
+    ? new GroqProvider({ model: judgeModel, reasoningEffort: 'low', maxCompletionTokens: 512 })
+    : new GeminiProvider({ model: judgeModel, maxRetries: 1, thinking: 'LOW' });
+
+  let printedRateLimits = false;
 
   const humanFaithfulList = [];
   const judgeFaithfulList = [];
+  const failedOutputs = [];
 
   for (let i = 0; i < completedRows.length; i++) {
     const row = completedRows[i];
     console.log(`[${i + 1}/${completedRows.length}] Evaluating Case ${row.case_id}...`);
 
-    const judgePrompt = `You are an expert impartial academic evaluator.
+    for (const side of ['A', 'B']) {
+      const cacheKey = `${row.case_id}::${side}::${judgeModel}`;
+      const humanFaithful = (side === 'A' ? row.system_A_faithful : row.system_B_faithful).trim().toUpperCase();
+
+      if (cacheMap.has(cacheKey)) {
+        const cached = cacheMap.get(cacheKey);
+        fs.appendFileSync(judgeLogPath, JSON.stringify(cached) + '\n', 'utf8');
+        humanFaithfulList.push(humanFaithful);
+        judgeFaithfulList.push(cached.judge_faithful);
+        continue;
+      }
+
+      const outputText = side === 'A' ? row.system_A_output : row.system_B_output;
+
+      const judgePrompt = `You are an expert impartial academic evaluator.
 Evaluate whether the student explanation is faithful and grounded in the provided lecture transcript.
+
+STUDENT CONFUSION:
+${row.student_confusion_trigger}
 
 TRANSCRIPT:
 ${row.transcript_window}
 
 EXPLANATION:
-${row.answer_A}
+${outputText}
 
 CRITERIA:
-1. Is the explanation supported by the transcript? (yes / partly / no)
-2. Does it contain unsupported claims or hallucinations? (yes / no)
-3. Clarity rating on 1-5 scale.
+Is the explanation faithful to and grounded in the transcript (no unsupported claims or hallucinations)? Answer "Y" for faithful or "N" for unfaithful.
 
 Respond in exact JSON format:
 {
-  "supported": "yes" | "partly" | "no",
-  "contains_unsupported_claim": "yes" | "no",
-  "clear": 1-5,
+  "faithful": "Y" | "N",
   "reasoning": "brief explanation"
 }`;
 
-    const res = await judgeProvider.generate(judgePrompt, { promptVersion: 'judge_v1' });
-    let parsed;
-    try {
-      const cleanJson = res.text.replace(/```json/g, '').replace(/```/g, '').trim();
-      parsed = JSON.parse(cleanJson);
-    } catch (_) {
-      parsed = { supported: 'no', contains_unsupported_claim: 'yes', clear: 1, reasoning: 'Failed to parse JSON' };
+      let res = null;
+      let lastErr = null;
+      try {
+        res = await judgeProvider.generate(judgePrompt, { promptVersion: 'judge_v2_blind' });
+      } catch (err) {
+        lastErr = err;
+        if (err.isDailyLimit) {
+          console.error(`\n[DAILY LIMIT] Stopped cleanly after ${cacheMap.size}/100 cached outputs: ${err.message}`);
+          process.exit(1);
+        }
+      }
+
+      if (res && !printedRateLimits && res.rateLimits) {
+        printedRateLimits = true;
+        console.log(`Observed Groq Rate Limits: req_limit=${res.rateLimits.limitRequests}/min, tok_limit=${res.rateLimits.limitTokens}/min`);
+      }
+
+      if (!res) {
+        console.error(`  [FAILED] ${row.case_id} (${side}) after 3 attempts: ${lastErr ? lastErr.message : 'unknown error'}`);
+        failedOutputs.push({ case_id: row.case_id, side, error: lastErr ? lastErr.message : 'unknown error' });
+        continue;
+      }
+
+      let parsed;
+      try {
+        const cleanJson = res.text.replace(/```json/g, '').replace(/```/g, '').trim();
+        parsed = JSON.parse(cleanJson);
+      } catch (_) {
+        parsed = { faithful: 'N', reasoning: 'Failed to parse JSON' };
+      }
+
+      const judgeFaithful = String(parsed.faithful || 'N').trim().toUpperCase() === 'Y' ? 'Y' : 'N';
+
+      const judgmentRecord = {
+        timestamp: new Date().toISOString(),
+        case_id: row.case_id,
+        side,
+        judge_model: judgeModel,
+        human_faithful: humanFaithful,
+        judge_faithful: judgeFaithful,
+        reasoning: parsed.reasoning || '',
+        raw_judgment: res.text
+      };
+
+      fs.appendFileSync(judgeLogPath, JSON.stringify(judgmentRecord) + '\n', 'utf8');
+      fs.appendFileSync(activeCachePath, JSON.stringify(judgmentRecord) + '\n', 'utf8');
+      cacheMap.set(cacheKey, judgmentRecord);
+
+      humanFaithfulList.push(humanFaithful);
+      judgeFaithfulList.push(judgeFaithful);
+
+      await new Promise(r => setTimeout(r, 1500));
     }
+  }
 
-    const judgmentRecord = {
-      timestamp: new Date().toISOString(),
-      case_id: row.case_id,
-      judge_model: judgeModel,
-      human_supported: row.supported_by_cited_segments.toLowerCase(),
-      judge_supported: String(parsed.supported || '').toLowerCase(),
-      human_unsupported: row.contains_unsupported_claim.toLowerCase(),
-      judge_unsupported: String(parsed.contains_unsupported_claim || '').toLowerCase(),
-      raw_judgment: res.text
-    };
-
-    fs.appendFileSync(judgeLogPath, JSON.stringify(judgmentRecord) + '\n', 'utf8');
-
-    humanFaithfulList.push(judgmentRecord.human_supported);
-    judgeFaithfulList.push(judgmentRecord.judge_supported);
-
-    // 5-second pause between calls
-    if (i < completedRows.length - 1) {
-      await new Promise(r => setTimeout(r, 5000));
+  if (failedOutputs.length > 0) {
+    console.error(`\n[FATAL] ${failedOutputs.length} output(s) failed after retries. Not computing kappa on partial data:`);
+    for (const f of failedOutputs) {
+      console.error(`  - ${f.case_id} (${f.side}): ${f.error}`);
     }
+    process.exit(1);
   }
 
   // Compute Kappa

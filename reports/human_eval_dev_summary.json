@@ -1,0 +1,109 @@
+{
+  "dataset": "synthetic dev set, n=50, single rater",
+  "provenance": {
+    "human_labels": "REAL (single human rater, blind)",
+    "judge_calibration": "REAL (Groq openai/gpt-oss-120b, N=100 blinded outputs)",
+    "system_outputs": "REPLAYED (saved dev set outputs)"
+  },
+  "judge_calibration": {
+    "judge_provider": "groq",
+    "judge_model": "openai/gpt-oss-120b",
+    "generator_model": "gemini-3.5-flash-lite",
+    "n_outputs": 100,
+    "raw_agreement": 0.51,
+    "expected_agreement": 0.5096,
+    "cohens_kappa": 0.0008,
+    "kappa_95_bootstrap_ci": [
+      -0.0594,
+      0.06
+    ],
+    "confusion_matrix_human_vs_judge": {
+      "YY": 50,
+      "YN": 1,
+      "NY": 48,
+      "NN": 1
+    },
+    "disagreement_case_ids": [
+      "case_001",
+      "case_004",
+      "case_010",
+      "case_013",
+      "case_015",
+      "case_017",
+      "case_020",
+      "case_022",
+      "case_023",
+      "case_026",
+      "case_027",
+      "case_028",
+      "case_029",
+      "case_030",
+      "case_031",
+      "case_033",
+      "case_034",
+      "case_037",
+      "case_038",
+      "case_040",
+      "case_044",
+      "case_045",
+      "case_046",
+      "case_048",
+      "case_050",
+      "case_051",
+      "case_052",
+      "case_053",
+      "case_057",
+      "case_060",
+      "case_062",
+      "case_063",
+      "case_065",
+      "case_066",
+      "case_067",
+      "case_075",
+      "case_118",
+      "case_120",
+      "case_121",
+      "case_126",
+      "case_127",
+      "case_136",
+      "case_139",
+      "case_144",
+      "case_145",
+      "case_146"
+    ]
+  },
+  "unblinded_human_eval": {
+    "n_cases": 50,
+    "proposed": {
+      "faithful_count": 32,
+      "faithful_rate": 0.64,
+      "wilson_95_ci": [
+        0.5014,
+        0.7586
+      ]
+    },
+    "baseline": {
+      "faithful_count": 19,
+      "faithful_rate": 0.38,
+      "wilson_95_ci": [
+        0.2586,
+        0.5185
+      ]
+    },
+    "paired_difference_rate": 0.26,
+    "mcnemar_discordant_pairs": {
+      "proposed_Y_baseline_N": 29,
+      "proposed_N_baseline_Y": 16
+    },
+    "mcnemar_exact_p_value": 0.072454,
+    "preferred_system": {
+      "proposed_wins": 30,
+      "baseline_wins": 15,
+      "ties": 5
+    },
+    "both_unfaithful_case_ids": [
+      "case_118",
+      "case_136"
+    ]
+  }
+}
