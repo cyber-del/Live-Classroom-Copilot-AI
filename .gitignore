@@ -57,3 +57,5 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+reports/failure_analysis_dev.md

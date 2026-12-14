@@ -4,6 +4,18 @@ All experimental modifications, prompt changes, threshold adjustments, and valid
 
 ---
 
+## [2026-12-14] Explainer Prompt v2 (`PROMPT_VERSION = "v2"`)
+
+**Author:** Arya Revuru (@arya)  
+**Run Description:** Targeted 22-case dev regression (`reports/raw/real_eval_2026-12-14T15-51-03-333Z`)  
+**Scope:** Added `PROMPT_VERSION = "v2"` as default in `apps/gateway/src/explainer_engine.js` (keeping `"v1"` available) and `--case-ids` / `--system-only` flags in `packages/eval/run_real_eval.js`. Targets four failure modes from `reports/failure_analysis_dev.md`:
+1. **Outside textbook facts (10/18):** Strict grounding rule requiring only facts/terms/numbers in `<transcript_data>` (or `Background (not from lecture):` prefix if unavoidable).
+2. **Self-correction omission (3/18):** Explicit requirement to state that the lecturer corrected an earlier mistake before giving the corrected explanation.
+3. **Out-of-scope abstention:** Added `<student_question>` XML tag and strict refusal rule when the question's topic is not covered in `<transcript_data>` (5/5 out-of-scope dev cases `case_136`–`case_140` refused).
+4. **Target language enforcement (`case_145`):** Explicit `en`/`te`/`hi` mapping forbidding other languages such as Thai.
+
+---
+
 ## [2026-12-14] Judge Provider Switch to Groq (`openai/gpt-oss-120b`)
 
 **Author:** Arya Revuru (@arya)  

@@ -47,7 +47,9 @@ function parseArgs() {
     split: 'dev', // Default dev per requirement 5
     confirmFinal: false,
     forceNewFinal: false,
-    regexPrefilter: false // OFF by default in evaluation runs per requirement 6
+    regexPrefilter: false, // OFF by default in evaluation runs per requirement 6
+    caseIds: null,
+    systemOnly: false
   };
 
   for (let i = 0; i < args.length; i++) {
@@ -72,6 +74,12 @@ function parseArgs() {
       options.limit = parseInt(args[++i], 10);
     } else if (arg.startsWith('--limit=')) {
       options.limit = parseInt(arg.split('=')[1], 10);
+    } else if (arg === '--case-ids' && i + 1 < args.length) {
+      options.caseIds = args[++i].split(',').map(s => s.trim()).filter(Boolean);
+    } else if (arg.startsWith('--case-ids=')) {
+      options.caseIds = arg.split('=')[1].split(',').map(s => s.trim()).filter(Boolean);
+    } else if (arg === '--system-only') {
+      options.systemOnly = true;
     } else if (arg === '--split' && i + 1 < args.length) {
       options.split = args[++i];
     } else if (arg.startsWith('--split=')) {
@@ -419,7 +427,12 @@ async function main() {
 
   const allSplitCases = datasetJson.cases.filter(c => c.split === options.split);
   const totalInSplit = allSplitCases.length;
-  const targetCases = options.limit ? allSplitCases.slice(0, options.limit) : allSplitCases;
+  let filteredCases = allSplitCases;
+  if (options.caseIds && options.caseIds.length > 0) {
+    const idSet = new Set(options.caseIds);
+    filteredCases = allSplitCases.filter(c => idSet.has(c.id));
+  }
+  const targetCases = options.limit ? filteredCases.slice(0, options.limit) : filteredCases;
 
   console.log('========================================================================================');
   console.log('KLARITY REAL EMPIRICAL EVALUATION HARNESS');
@@ -429,6 +442,8 @@ async function main() {
   console.log(`Model: ${options.model}`);
   console.log(`Regex Pre-filter: ${options.regexPrefilter ? 'ON' : 'OFF (prompt-only defense)'}`);
   console.log(`Evaluation limit: ${options.limit !== null ? options.limit : 'ALL'} cases`);
+  console.log(`Prompt Version:   v2`);
+  if (options.caseIds) console.log(`Filtered Case IDs (${options.caseIds.length}): ${options.caseIds.join(', ')}`);
   console.log(`Dry-run mode: ${options.dryRun}`);
   console.log(`Resume mode: ${options.resume}`);
   console.log('========================================================================================\n');
@@ -570,12 +585,14 @@ async function main() {
       try {
         const sysRes = await explainerEngine.generateExplanation(`eval_${c.id}`, segments, c.target_language || 'en', {
           regexPrefilter: options.regexPrefilter,
+          studentQuestion: c.student_confusion_trigger || '',
+          promptVersion: 'v2',
           runId: path.basename(runDir),
           purpose: 'eval'
         });
         const sysRecord = {
           case_id: c.id,
-          prompt_version: '1.0',
+          prompt_version: 'v2',
           model: options.model,
           input_tokens: sysRes.tokenUsage?.inputTokens || 0,
           output_tokens: sysRes.tokenUsage?.outputTokens || 0,
@@ -600,7 +617,7 @@ async function main() {
         const status = 'error';
         const sysRecord = {
           case_id: c.id,
-          prompt_version: '1.0',
+          prompt_version: 'v2',
           model: options.model,
           input_tokens: 0,
           output_tokens: 0,
@@ -620,7 +637,9 @@ async function main() {
     if (quotaExhausted) break;
 
     // 2. Ungrounded Baseline Call
-    if (completedBaselineIds.has(c.id)) {
+    if (options.systemOnly) {
+      // Skipped when --system-only is set
+    } else if (completedBaselineIds.has(c.id)) {
       console.log(`    [Baseline] SKIPPED (already saved in ${path.basename(baselineJsonlPath)})`);
     } else {
       process.stdout.write(`    [Baseline] Executing Ungrounded Baseline... `);

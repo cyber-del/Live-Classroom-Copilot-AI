@@ -1,7 +1,7 @@
 # Klarity Full Evaluation Report (Phase 3 Master Benchmark)
 
-**Generated:** 2026-10-26 11:28:25  
-**Evaluation Duration:** 2.37 seconds  
+**Generated:** 2026-12-14 21:20:46  
+**Evaluation Duration:** 0.27 seconds  
 **Test Set Integrity:** Cryptographic SHA-256 Checksum Verified  
 **Held-Out Test Sample Size:** N = 54 cases (including 14 adversarial scenarios)
 
