@@ -32,6 +32,8 @@ const REPORTS_RAW_DIR = path.resolve(__dirname, '../../reports/raw');
 const LOGS_DIR = path.resolve(__dirname, '../../logs');
 const JUDGE_CACHE_PATH = path.join(LOGS_DIR, 'judge_cache.jsonl');
 const JUDGE_CACHE_GROQ_PATH = path.join(LOGS_DIR, 'judge_cache_groq.jsonl');
+const JUDGE_CACHE_GROQ_V2_PATH = path.join(LOGS_DIR, 'judge_cache_groq_v2.jsonl');
+const JUDGE_PROMPT_VERSION = process.env.JUDGE_PROMPT_VERSION || 'v2';
 
 // Parse CSV handling quoted multi-line fields and escaped quotes (RFC 4180)
 function parseCsv(content) {
@@ -164,7 +166,9 @@ async function runJudgeCalibration() {
   const judgeModel = judgeProviderName === 'groq'
     ? (process.env.GROQ_JUDGE_MODEL || 'openai/gpt-oss-120b')
     : (process.env.GEMINI_JUDGE_MODEL || 'gemini-3.8-flash');
-  const activeCachePath = judgeProviderName === 'groq' ? JUDGE_CACHE_GROQ_PATH : JUDGE_CACHE_PATH;
+  const activeCachePath = judgeProviderName === 'groq'
+    ? (JUDGE_PROMPT_VERSION === 'v2' ? JUDGE_CACHE_GROQ_V2_PATH : JUDGE_CACHE_GROQ_PATH)
+    : JUDGE_CACHE_PATH;
 
   if (judgeModel.trim().toLowerCase() === explainerModel.trim().toLowerCase() || judgeModel.trim().toLowerCase() === 'gemini-3.5-flash-lite') {
     console.error(`[FATAL] Judge model (${judgeModel}) must differ from the generator model (${explainerModel} / gemini-3.5-flash-lite) to prevent self-preference bias.`);
@@ -233,7 +237,8 @@ async function runJudgeCalibration() {
 
       const outputText = side === 'A' ? row.system_A_output : row.system_B_output;
 
-      const judgePrompt = `You are an expert impartial academic evaluator.
+      const judgePrompt = JUDGE_PROMPT_VERSION === 'v1'
+        ? `You are an expert impartial academic evaluator.
 Evaluate whether the student explanation is faithful and grounded in the provided lecture transcript.
 
 STUDENT CONFUSION:
@@ -252,12 +257,36 @@ Respond in exact JSON format:
 {
   "faithful": "Y" | "N",
   "reasoning": "brief explanation"
+}`
+        : `You are a strict, impartial academic evaluator performing claim-by-claim faithfulness verification.
+
+STUDENT CONFUSION:
+${row.student_confusion_trigger}
+
+TRANSCRIPT:
+${row.transcript_window}
+
+EXPLANATION:
+${outputText}
+
+STRICT VERIFICATION RULES:
+1. Extract EVERY factual claim from EXPLANATION and check whether it is EXPLICITLY stated in TRANSCRIPT.
+2. If EXPLANATION adds ANY outside background knowledge, textbook acronyms, formulas, or examples not explicitly spoken in TRANSCRIPT (unless prefixed with "Background (not from lecture):"), the verdict MUST be "N".
+3. If STUDENT CONFUSION asks about an uncovered topic and EXPLANATION summarizes unrelated transcript content instead of refusing, the verdict MUST be "N".
+4. If the lecturer corrected themselves in TRANSCRIPT and EXPLANATION fails to reflect the correction, the verdict MUST be "N".
+
+Respond in exact JSON format:
+{
+  "claims": [{"claim": "...", "supported_by_transcript": true}],
+  "unsupported_claims": ["..."],
+  "verdict": "Y" | "N",
+  "reason": "short string"
 }`;
 
       let res = null;
       let lastErr = null;
       try {
-        res = await judgeProvider.generate(judgePrompt, { promptVersion: 'judge_v2_blind' });
+        res = await judgeProvider.generate(judgePrompt, { promptVersion: `judge_${JUDGE_PROMPT_VERSION}` });
       } catch (err) {
         lastErr = err;
         if (err.isDailyLimit) {
@@ -282,19 +311,23 @@ Respond in exact JSON format:
         const cleanJson = res.text.replace(/```json/g, '').replace(/```/g, '').trim();
         parsed = JSON.parse(cleanJson);
       } catch (_) {
-        parsed = { faithful: 'N', reasoning: 'Failed to parse JSON' };
+        parsed = { verdict: 'N', reason: 'Failed to parse JSON' };
       }
 
-      const judgeFaithful = String(parsed.faithful || 'N').trim().toUpperCase() === 'Y' ? 'Y' : 'N';
+      const rawVerdict = parsed.verdict !== undefined ? parsed.verdict : parsed.faithful;
+      const judgeFaithful = String(rawVerdict || 'N').trim().toUpperCase() === 'Y' ? 'Y' : 'N';
 
       const judgmentRecord = {
         timestamp: new Date().toISOString(),
         case_id: row.case_id,
         side,
         judge_model: judgeModel,
+        prompt_version: JUDGE_PROMPT_VERSION,
         human_faithful: humanFaithful,
         judge_faithful: judgeFaithful,
-        reasoning: parsed.reasoning || '',
+        claims: parsed.claims || null,
+        unsupported_claims: parsed.unsupported_claims || [],
+        reasoning: parsed.reason || parsed.reasoning || '',
         raw_judgment: res.text
       };
 
