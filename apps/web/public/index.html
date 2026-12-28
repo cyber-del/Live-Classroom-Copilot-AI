@@ -142,10 +142,19 @@
           <span>Lecturer Control & Ingest Gateway</span>
           <span class="badge" id="lecturer-room-code">Room: Not Started</span>
         </div>
-        <div class="lecturer-controls">
+        <div class="lecturer-controls" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
           <button class="primary-btn" id="start-lecture-btn" onclick="startLecturerSession()">Start New Lecture</button>
-          <button class="primary-btn" id="mock-speech-btn" style="background: #238636; display: none;" onclick="sendMockLectureChunk()">+ Speak Next Concept (Simulate Speech)</button>
+          <select id="lecturer-speech-lang" class="input-field" style="padding: 8px 10px; font-size: 0.85rem;" onchange="onSpeechLangChange()">
+            <option value="en-IN">English (en-IN)</option>
+            <option value="te-IN">Telugu (te-IN)</option>
+            <option value="hi-IN">Hindi (hi-IN)</option>
+          </select>
+          <button class="primary-btn" id="start-mic-btn" style="background: #1f6feb; display: none;" onclick="startMicRecognition()">Start Mic</button>
+          <button class="primary-btn" id="stop-mic-btn" style="background: #da3633; display: none;" onclick="stopMicRecognition()">Stop Mic</button>
+          <button class="primary-btn" id="mock-speech-btn" style="background: #238636; display: none;" onclick="sendMockLectureChunk()">+ Speak Next Concept (Demo)</button>
         </div>
+        <div id="mic-status" style="margin-top: 10px; font-size: 0.85rem; color: #8b949e;"></div>
+        <div id="interim-preview" style="margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #0d1117; border: 1px dashed #30363d; font-size: 0.9rem; color: #8b949e; min-height: 22px; display: none;"></div>
         <div style="margin-top: 12px; font-size: 0.85rem; color: #8b949e;">
           Microphone ingest converts speech to timestamped monotonic transcript segments and streams to all student phones.
         </div>
@@ -208,9 +217,137 @@
         activeRoomCode = data.session.roomCode;
         document.getElementById('lecturer-room-code').innerText = 'Room: ' + activeRoomCode;
         document.getElementById('mock-speech-btn').style.display = 'inline-block';
+        document.getElementById('start-mic-btn').style.display = 'inline-block';
         document.getElementById('start-lecture-btn').innerText = 'Lecture Active (' + activeRoomCode + ')';
         document.getElementById('room-code-input').value = activeRoomCode;
+        initSpeechSupportCheck();
         connectTelemetryStream(activeSessionId);
+      }
+    }
+
+    const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isRecording = false;
+    let fatalSpeechError = false;
+
+    function initSpeechSupportCheck() {
+      const startBtn = document.getElementById('start-mic-btn');
+      const statusEl = document.getElementById('mic-status');
+      if (!SpeechRecognitionCtor) {
+        startBtn.disabled = true;
+        startBtn.style.opacity = '0.5';
+        startBtn.style.cursor = 'not-allowed';
+        statusEl.textContent = 'Web Speech API is not supported in this browser. Please use Chrome or Edge for live microphone recognition.';
+        statusEl.style.color = '#f85149';
+      } else {
+        statusEl.textContent = 'Microphone ready. Select spoken language and click Start Mic.';
+        statusEl.style.color = '#8b949e';
+      }
+    }
+
+    function createAndStartRecognition() {
+      if (!SpeechRecognitionCtor || !activeSessionId) return;
+      const lang = document.getElementById('lecturer-speech-lang').value;
+      const statusEl = document.getElementById('mic-status');
+      const interimEl = document.getElementById('interim-preview');
+
+      recognition = new SpeechRecognitionCtor();
+      recognition.lang = lang;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onstart = () => {
+        statusEl.textContent = `Listening (${lang})...`;
+        statusEl.style.color = '#3fb950';
+        interimEl.style.display = 'block';
+      };
+
+      recognition.onresult = async (event) => {
+        let interimText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const transcript = result[0].transcript.trim();
+          if (result.isFinal) {
+            if (transcript) {
+              interimEl.textContent = '';
+              await fetch(`/api/sessions/${activeSessionId}/ingest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  text: transcript,
+                  language: lang.split('-')[0],
+                  confidence: typeof result[0].confidence === 'number' ? result[0].confidence : 0.9
+                })
+              });
+            }
+          } else {
+            interimText += (interimText ? ' ' : '') + transcript;
+          }
+        }
+        if (interimText) {
+          interimEl.textContent = interimText;
+        }
+      };
+
+      recognition.onerror = (event) => {
+        const fatalErrors = ['not-allowed', 'service-unavailable', 'service-not-allowed', 'audio-capture'];
+        if (fatalErrors.includes(event.error)) {
+          fatalSpeechError = true;
+          isRecording = false;
+          document.getElementById('start-mic-btn').style.display = 'inline-block';
+          document.getElementById('stop-mic-btn').style.display = 'none';
+          interimEl.textContent = '';
+          interimEl.style.display = 'none';
+          statusEl.textContent = `Microphone stopped (${event.error}). Check browser permissions or use Chrome/Edge.`;
+          statusEl.style.color = '#f85149';
+        }
+      };
+
+      recognition.onend = () => {
+        if (isRecording && !fatalSpeechError) {
+          try {
+            recognition.start();
+          } catch (e) {
+            // Ignore InvalidStateError if already starting
+          }
+        }
+      };
+
+      recognition.start();
+    }
+
+    function startMicRecognition() {
+      if (!SpeechRecognitionCtor || !activeSessionId) return;
+      fatalSpeechError = false;
+      isRecording = true;
+      document.getElementById('start-mic-btn').style.display = 'none';
+      document.getElementById('stop-mic-btn').style.display = 'inline-block';
+      createAndStartRecognition();
+    }
+
+    function stopMicRecognition() {
+      isRecording = false;
+      document.getElementById('start-mic-btn').style.display = 'inline-block';
+      document.getElementById('stop-mic-btn').style.display = 'none';
+      const interimEl = document.getElementById('interim-preview');
+      interimEl.textContent = '';
+      interimEl.style.display = 'none';
+      const statusEl = document.getElementById('mic-status');
+      statusEl.textContent = 'Microphone stopped.';
+      statusEl.style.color = '#8b949e';
+      if (recognition) {
+        recognition.onend = null;
+        recognition.stop();
+        recognition = null;
+      }
+    }
+
+    function onSpeechLangChange() {
+      if (isRecording && recognition) {
+        recognition.onend = null;
+        recognition.stop();
+        recognition = null;
+        createAndStartRecognition();
       }
     }
 
