@@ -281,13 +281,24 @@
           const item = document.createElement('div');
           item.className = 'caption-item';
           item.id = 'dom-' + seg.id;
-          item.innerHTML = `<span class="caption-id">[${seg.id}]</span><span class="caption-text">${seg.text}</span>`;
+
+          const idSpan = document.createElement('span');
+          idSpan.className = 'caption-id';
+          idSpan.textContent = `[${seg.id}]`;
+
+          const textSpan = document.createElement('span');
+          textSpan.className = 'caption-text';
+          textSpan.textContent = seg.text;
+
+          item.appendChild(idSpan);
+          item.appendChild(textSpan);
           streamDiv.appendChild(item);
           streamDiv.scrollTop = streamDiv.scrollHeight;
         }
       };
 
-      captionWs.onclose = () => {
+      captionWs.onclose = (e) => {
+        if (e.code === 4004) return;
         if (currentSessionId === sessionId) {
           captionReconnectTimer = setTimeout(() => connectCaptionStream(sessionId), 2000);
         }

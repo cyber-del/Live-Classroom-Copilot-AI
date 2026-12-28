@@ -3,8 +3,11 @@ FROM node:20-slim AS runner
 
 WORKDIR /app
 
+# Install production dependencies
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
 # Copy application files
-COPY package.json ./
 COPY apps/ ./apps/
 COPY packages/ ./packages/
 COPY data/ ./data/
