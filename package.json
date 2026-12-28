@@ -10,7 +10,9 @@
     "packages/*"
   ],
   "scripts": {
-    "start": "node apps/gateway/src/server.js",
+    "start": "node apps/gateway/dist/server.js",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "build": "tsc && tsc -p tsconfig.web.json",
     "smoke:llm": "node scripts/smoke_llm.js",
     "bench:latency": "node scripts/bench_latency.js",
     "test:live": "node scripts/test_live.js",
@@ -38,5 +40,9 @@
     "cross-env": "^10.1.0",
     "dotenv": "^18.0.9",
     "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2"
   }
 }

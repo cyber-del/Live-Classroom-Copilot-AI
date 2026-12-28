@@ -1,7 +1,7 @@
 const assert = require('assert');
 const http = require('http');
 const WebSocket = require('ws');
-const { server, transcriptStore } = require('../../apps/gateway/src/server');
+const { server, transcriptStore } = require('../../apps/gateway/dist/server');
 
 function httpRequest(port, method, path, body) {
   return new Promise((resolve, reject) => {

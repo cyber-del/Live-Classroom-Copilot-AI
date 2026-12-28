@@ -19,10 +19,12 @@
 git clone https://github.com/cyber-del/klarity.git
 cd klarity
 
-# 2. Start the gateway server
-node apps/gateway/src/server.js
+# 2. Build TypeScript and start the gateway server
+npm install
+npm run build
+npm start
 ```
-Open **`http://localhost:4000`** in your browser. Click **"⚡ Instant Demo Mode"** to test with preloaded STEM lecture audio!
+Open **`http://localhost:4000`** in Chrome or Edge. Click **"⚡ Instant Demo Mode"** to test with preloaded STEM lecture segments, or start a lecture to use live microphone speech recognition (`en-IN`, `te-IN`, `hi-IN`).
 
 ### Option B: Docker Deployment
 ```bash
@@ -79,10 +81,12 @@ flowchart TD
 
 ---
 
-## 💰 Operating Economics & Free-Tier Budget
-* **Hosting Cost:** **$0.00 / month** on Render / Fly.io free tiers.
-* **Token Spend per Lecture:** **~$0.035 per 60-minute class** with 50 students.
-* **Cost Ceiling:** Hard limit of **$2.50 per session** enforced by circuit-breaker telemetry.
+## ✅ What Actually Works (Verified)
+- **Real WebSockets (`ws`)**: Student caption streaming runs over `/ws/captions` with `ws` (`WebSocketServer`).
+- **Browser Web Speech API**: Lecturer view supports live microphone recognition (`en-IN`, `te-IN`, `hi-IN`) in Chrome/Edge, with interim preview and final-only `/ingest` submission, plus a `(Demo)` button.
+- **Non-Blocking Server-Side Translation**: Final captions are broadcast immediately, then translated asynchronously into `en`, `te`, `hi` once per segment and broadcast via `caption_update` (labelled `[mock]` in `MOCK=1` mode or `[translation failed - original]` on failure).
+- **Lossless Resume (In-Memory)**: Per-session `seq` numbers and `serverStartId` replay missed segments on reconnect while the server process stays running.
+- **Strict TypeScript Build**: `apps/gateway` and `apps/web` are written in strict TypeScript (`npm run typecheck`, `npm run build`).
 
 ---
 

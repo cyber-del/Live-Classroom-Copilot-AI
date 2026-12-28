@@ -9,7 +9,7 @@
  */
 
 const { EventEmitter } = require('events');
-const { server } = require('../../apps/gateway/src/server');
+const { server } = require('../../apps/gateway/dist/server');
 const { getRealLogLineCount } = require('../../apps/gateway/src/llm/logger');
 
 class MockIncomingMessage extends EventEmitter {

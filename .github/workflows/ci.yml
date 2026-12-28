@@ -24,6 +24,12 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Install Node Dependencies, Typecheck & Build
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
       - name: Verify Test Set Cryptographic Immutability
         run: |
           python packages/eval/test_testset_integrity.py
