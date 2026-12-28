@@ -40,7 +40,7 @@ This document provides a structured 3-minute demonstration walkthrough of **Klar
 ---
 
 ### Act 5: Engineering Rigor & Closing (2:40 – 3:00)
-* **Visual:** Terminal executing `python packages/eval/run_full_evaluation.py`. The full evaluation table, Cohen's kappa calibration ($\kappa = 0.8113$), and CI checks pass in 0.12s.
+* **Visual:** Terminal executing `npm run test:unit && npm run test:e2e`. All unit and end-to-end integration checks pass.
 * **Narrator:**  
   > *"Every metric—from our speech model benchmark to our 4-way ablation suite—is locked in an immutable metric ledger and reproduces with a single command. Klarity is fully open-source, runs on free-tier cloud infrastructure, and is piloted with real STEM lectures. Thank you."*
 

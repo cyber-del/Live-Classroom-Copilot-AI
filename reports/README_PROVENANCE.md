@@ -4,6 +4,8 @@
 **Date:** October 2026  
 **Status:** Mandatory Honesty & Integrity Disclosure (Per AGENTS.md)
 
+> **Note (2026-12-28):** `docs/RESUME_BULLETS.md`, `reports/rubric_audit.md`, and `reports/full_evaluation_report.md` were deleted from the repository to remove unverified/synthetic headline figures.
+
 ---
 
 ## 1. Executive Summary & Policy Warning
@@ -12,6 +14,8 @@
 > **SYNTHETIC: DO NOT CITE**
 > The reports and tables listed below originate from initial architectural specifications, mock/in-memory test runs, or typed-in synthetic baselines. They **MUST NOT** be cited as real empirical benchmark figures or production model capabilities.
 > In accordance with project integrity rules (`AGENTS.md`), all real numbers must be generated from raw, unmocked runs saved to `reports/raw/` with verifiable provenance tags (`REAL`).
+
+> **Note (2026-12-28):** `docs/RESUME_BULLETS.md`, `reports/rubric_audit.md`, and `reports/full_evaluation_report.md` were deleted from the repository to remove unverified/synthetic headline figures.
 
 ---
 
@@ -38,6 +42,8 @@ The following files contain typed-in, mock-derived, or simulated metrics:
 ### E. Baseline Reports (`reports/baseline_report.json`, `reports/baseline_failure_analysis.md`)
 - **Status:** **`SYNTHETIC: DO NOT CITE`**
 - **Provenance:** Produced by `packages/eval/baseline_runner.py` using synthetic regex/rule-based mock responses without citations.
+
+> **Note (2026-12-28):** `docs/RESUME_BULLETS.md`, `reports/rubric_audit.md`, and `reports/full_evaluation_report.md` were deleted from the repository to remove unverified/synthetic headline figures.
 
 ---
 
