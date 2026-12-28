@@ -250,6 +250,54 @@ STRICT INSTRUCTIONS:
       model: providerResult.model
     };
   }
+
+  async translateSegment(sessionId, segment) {
+    const srcLang = (segment.language || 'en').split('-')[0].toLowerCase();
+    const targetLangs = ['en', 'te', 'hi'];
+    const translations = { [srcLang]: segment.text };
+
+    if (process.env.MOCK === '1' || this.providerType === 'mock') {
+      for (const lang of targetLangs) {
+        if (lang !== srcLang) {
+          translations[lang] = `[MOCK ${lang}] ${segment.text}`;
+        }
+      }
+      return { translations, translationStatus: 'mock' };
+    }
+
+    const currentSpend = this.sessionSpend.get(sessionId) || 0;
+    if (currentSpend >= this.costCeilingUSD) {
+      return { translations, translationStatus: 'failed' };
+    }
+
+    const needed = targetLangs.filter((l) => l !== srcLang);
+    if (needed.length === 0) {
+      return { translations, translationStatus: 'ok' };
+    }
+
+    const prompt = `Translate the following lecture caption from "${srcLang}" into ${needed.join(' and ')}. Return ONLY valid JSON with keys ${needed.map((l) => `"${l}"`).join(', ')}.\n\nCaption: ${segment.text}`;
+    try {
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Translation timeout')), 5000));
+      const res = await Promise.race([
+        this.provider.generate(prompt, { maxOutputTokens: 256, temperature: 0.1 }),
+        timeoutPromise
+      ]);
+      if (typeof res.costUSD === 'number') {
+        this.sessionSpend.set(sessionId, currentSpend + res.costUSD);
+      }
+      const raw = (res.text || '').replace(/```json|```/g, '').trim();
+      const parsed = JSON.parse(raw);
+      for (const lang of needed) {
+        if (typeof parsed[lang] === 'string' && parsed[lang].trim()) {
+          translations[lang] = parsed[lang].trim();
+        }
+      }
+      const allPresent = needed.every((l) => typeof translations[l] === 'string');
+      return { translations, translationStatus: allPresent ? 'ok' : 'failed' };
+    } catch (err) {
+      return { translations, translationStatus: 'failed' };
+    }
+  }
 }
 
 module.exports = {

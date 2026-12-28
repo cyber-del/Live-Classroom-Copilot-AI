@@ -88,7 +88,8 @@
       <div class="card">
         <div class="card-title">
           <span>Join Active Classroom</span>
-          <select id="student-lang" class="input-field" style="padding: 6px 10px; font-size: 0.85rem;">
+          <select id="student-lang" class="input-field" style="padding: 6px 10px; font-size: 0.85rem;" onchange="rerenderAllCaptions()">
+            <option value="original">Original</option>
             <option value="en">English Captions</option>
             <option value="te">Telugu (తెలుగు / Code-Mixed)</option>
             <option value="hi">Hindi (हिंदी / Hinglish)</option>
@@ -394,6 +395,61 @@
 
     let captionWs = null;
     let captionReconnectTimer = null;
+    const captionSegments = new Map();
+
+    function getCaptionDisplayText(seg) {
+      const lang = document.getElementById('student-lang').value;
+      if (lang === 'original') {
+        return seg.text;
+      }
+      const srcLang = (seg.language || 'en').split('-')[0].toLowerCase();
+      if (lang === srcLang) {
+        return seg.text;
+      }
+      if (seg.translations && typeof seg.translations[lang] === 'string') {
+        if (seg.translationStatus === 'mock') {
+          return `${seg.translations[lang]} [mock]`;
+        }
+        return seg.translations[lang];
+      }
+      if (seg.translationStatus === 'failed') {
+        return `${seg.text} [translation failed - original]`;
+      }
+      return seg.text;
+    }
+
+    function renderOrUpdateCaption(seg) {
+      captionSegments.set(seg.id, seg);
+      const streamDiv = document.getElementById('caption-stream');
+      let item = document.getElementById('dom-' + seg.id);
+      if (!item) {
+        item = document.createElement('div');
+        item.className = 'caption-item';
+        item.id = 'dom-' + seg.id;
+
+        const idSpan = document.createElement('span');
+        idSpan.className = 'caption-id';
+        idSpan.textContent = `[${seg.id}]`;
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'caption-text';
+
+        item.appendChild(idSpan);
+        item.appendChild(textSpan);
+        streamDiv.appendChild(item);
+        streamDiv.scrollTop = streamDiv.scrollHeight;
+      }
+      const textSpan = item.querySelector('.caption-text');
+      if (textSpan) {
+        textSpan.textContent = getCaptionDisplayText(seg);
+      }
+    }
+
+    function rerenderAllCaptions() {
+      for (const seg of captionSegments.values()) {
+        renderOrUpdateCaption(seg);
+      }
+    }
 
     function connectCaptionStream(sessionId) {
       if (captionReconnectTimer) {
@@ -404,6 +460,7 @@
         captionWs.onclose = null;
         captionWs.close();
       }
+      captionSegments.clear();
       const streamDiv = document.getElementById('caption-stream');
       streamDiv.innerHTML = '';
 
@@ -414,23 +471,14 @@
       captionWs.onmessage = (e) => {
         const msg = JSON.parse(e.data);
         if (msg.type === 'caption' && msg.segment) {
-          const seg = msg.segment;
-          const item = document.createElement('div');
-          item.className = 'caption-item';
-          item.id = 'dom-' + seg.id;
-
-          const idSpan = document.createElement('span');
-          idSpan.className = 'caption-id';
-          idSpan.textContent = `[${seg.id}]`;
-
-          const textSpan = document.createElement('span');
-          textSpan.className = 'caption-text';
-          textSpan.textContent = seg.text;
-
-          item.appendChild(idSpan);
-          item.appendChild(textSpan);
-          streamDiv.appendChild(item);
-          streamDiv.scrollTop = streamDiv.scrollHeight;
+          renderOrUpdateCaption(msg.segment);
+        } else if (msg.type === 'caption_update' && msg.segmentId) {
+          const existing = captionSegments.get(msg.segmentId);
+          if (existing) {
+            existing.translations = msg.translations;
+            existing.translationStatus = msg.translationStatus;
+            renderOrUpdateCaption(existing);
+          }
         }
       };
 

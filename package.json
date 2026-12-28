@@ -27,6 +27,7 @@
     "test:eval": "python packages/eval/run_eval.py --ci-gate --split held_out_test",
     "test:e2e": "cross-env MOCK=1 node tests/e2e/test_main_flow.js",
     "test:ws": "cross-env MOCK=1 node tests/e2e/test_websocket.js",
+    "test:translation": "cross-env MOCK=1 node tests/e2e/test_translation.js",
     "test:observability": "cross-env MOCK=1 node tests/e2e/test_observability.js",
     "test:log_leak": "cross-env MOCK=1 node tests/e2e/test_log_isolation.js",
     "test": "cross-env MOCK=1 npm run test:integrity && cross-env MOCK=1 npm run test:asr && cross-env MOCK=1 npm run eval && npm run test:e2e && npm run test:observability && npm run test:log_leak"

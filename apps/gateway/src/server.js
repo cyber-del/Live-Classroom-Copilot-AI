@@ -243,8 +243,21 @@ const server = http.createServer(async (req, res) => {
 
       const segment = transcriptStore.appendSegment(sessionId, body);
 
-      // Broadcast new segment to all connected student caption WebSockets
+      // Broadcast new segment to all connected student caption WebSockets immediately
       broadcastCaptionWS(sessionId, { type: 'caption', segment });
+
+      // Translate asynchronously in the background without blocking the original caption
+      explainerEngine.translateSegment(sessionId, segment).then(({ translations, translationStatus }) => {
+        transcriptStore.updateSegmentTranslations(sessionId, segment.id, translations, translationStatus);
+        broadcastCaptionWS(sessionId, {
+          type: 'caption_update',
+          segmentId: segment.id,
+          translations,
+          translationStatus
+        });
+      }).catch(() => {
+        // Translation failure is non-fatal; original caption was already delivered
+      });
 
       return sendJson(res, 201, { success: true, segment });
     }

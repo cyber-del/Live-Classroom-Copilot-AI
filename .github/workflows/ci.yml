@@ -41,6 +41,10 @@ jobs:
         run: |
           npm run test:ws
 
+      - name: Async Multilingual Translation Verification
+        run: |
+          npm run test:translation
+
       - name: Observability & Security Rate Limit Verification
         run: |
           node tests/e2e/test_observability.js

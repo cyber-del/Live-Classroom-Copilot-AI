@@ -51,6 +51,14 @@ class TranscriptStore {
     return list.find(s => s.id === segmentId) || null;
   }
 
+  updateSegmentTranslations(sessionId, segmentId, translations, translationStatus) {
+    const seg = this.getSegmentById(sessionId, segmentId);
+    if (!seg) return null;
+    seg.translations = translations;
+    seg.translationStatus = translationStatus;
+    return seg;
+  }
+
   /**
    * Retrieves a sliding window of recent segments.
    * If windowDurationMs is provided, returns segments from [now - windowDurationMs, now].
