@@ -45,6 +45,10 @@ jobs:
         run: |
           npm run test:translation
 
+      - name: Lossless Resume Verification
+        run: |
+          npm run test:resume
+
       - name: Observability & Security Rate Limit Verification
         run: |
           node tests/e2e/test_observability.js

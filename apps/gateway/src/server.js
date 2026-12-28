@@ -21,6 +21,7 @@ const { RateLimiter } = require('./rate_limiter');
 
 const PORT = process.env.PORT || process.argv[2] || 4000;
 const PUBLIC_DIR = path.resolve(__dirname, '../../web/public');
+const serverStartId = crypto.randomUUID();
 
 // Core Singletons
 const transcriptStore = new TranscriptStore();
@@ -252,6 +253,7 @@ const server = http.createServer(async (req, res) => {
         broadcastCaptionWS(sessionId, {
           type: 'caption_update',
           segmentId: segment.id,
+          seq: segment.seq,
           translations,
           translationStatus
         });
@@ -444,9 +446,25 @@ wss.on('connection', (ws, req) => {
   captionWsClients.get(sessionId).add(ws);
   confusionAggregator.registerParticipant(sessionId, studentToken);
 
-  // Send backlog of recent segments
-  const recent = transcriptStore.getSlidingWindow(sessionId, 180000, 10);
-  for (const seg of recent) {
+  const lastSeq = parseInt(parsedUrl.searchParams.get('lastSeq') || '0', 10) || 0;
+  const clientServerStartId = parsedUrl.searchParams.get('serverStartId') || '';
+  const serverRestarted = Boolean(clientServerStartId && clientServerStartId !== serverStartId);
+
+  if (ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: 'welcome', serverStartId, reset: serverRestarted }));
+  }
+
+  // Replay missed segments on resume, or recent/all segments on fresh/restarted connect
+  let backlog;
+  if (!serverRestarted && clientServerStartId === serverStartId && lastSeq > 0) {
+    backlog = transcriptStore.getSegmentsAfterSeq(sessionId, lastSeq);
+  } else if (serverRestarted) {
+    backlog = transcriptStore.getAllSegments(sessionId);
+  } else {
+    backlog = transcriptStore.getSlidingWindow(sessionId, 180000, 10);
+  }
+
+  for (const seg of backlog) {
     if (ws.readyState === 1) {
       ws.send(JSON.stringify({ type: 'caption', segment: seg }));
     }

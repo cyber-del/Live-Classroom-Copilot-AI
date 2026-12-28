@@ -395,7 +395,11 @@
 
     let captionWs = null;
     let captionReconnectTimer = null;
+    let lastSeq = 0;
+    let lastServerStartId = '';
+    let activeCaptionSessionId = '';
     const captionSegments = new Map();
+    const seenSeqs = new Set();
 
     function getCaptionDisplayText(seg) {
       const lang = document.getElementById('student-lang').value;
@@ -419,10 +423,17 @@
     }
 
     function renderOrUpdateCaption(seg) {
+      if (typeof seg.seq === 'number') {
+        if (seg.seq > lastSeq) lastSeq = seg.seq;
+      }
       captionSegments.set(seg.id, seg);
       const streamDiv = document.getElementById('caption-stream');
       let item = document.getElementById('dom-' + seg.id);
       if (!item) {
+        if (typeof seg.seq === 'number') {
+          if (seenSeqs.has(seg.seq)) return;
+          seenSeqs.add(seg.seq);
+        }
         item = document.createElement('div');
         item.className = 'caption-item';
         item.id = 'dom-' + seg.id;
@@ -451,6 +462,13 @@
       }
     }
 
+    function resetCaptionState() {
+      lastSeq = 0;
+      captionSegments.clear();
+      seenSeqs.clear();
+      document.getElementById('caption-stream').innerHTML = '';
+    }
+
     function connectCaptionStream(sessionId) {
       if (captionReconnectTimer) {
         clearTimeout(captionReconnectTimer);
@@ -460,17 +478,24 @@
         captionWs.onclose = null;
         captionWs.close();
       }
-      captionSegments.clear();
-      const streamDiv = document.getElementById('caption-stream');
-      streamDiv.innerHTML = '';
+      if (activeCaptionSessionId !== sessionId) {
+        activeCaptionSessionId = sessionId;
+        lastServerStartId = '';
+        resetCaptionState();
+      }
 
       const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${wsProto}//${location.host}/ws/captions?sessionId=${encodeURIComponent(sessionId)}&token=${encodeURIComponent(studentToken)}`;
+      const wsUrl = `${wsProto}//${location.host}/ws/captions?sessionId=${encodeURIComponent(sessionId)}&token=${encodeURIComponent(studentToken)}&lastSeq=${lastSeq}&serverStartId=${encodeURIComponent(lastServerStartId)}`;
       captionWs = new WebSocket(wsUrl);
 
       captionWs.onmessage = (e) => {
         const msg = JSON.parse(e.data);
-        if (msg.type === 'caption' && msg.segment) {
+        if (msg.type === 'welcome') {
+          if (msg.reset) {
+            resetCaptionState();
+          }
+          lastServerStartId = msg.serverStartId || '';
+        } else if (msg.type === 'caption' && msg.segment) {
           renderOrUpdateCaption(msg.segment);
         } else if (msg.type === 'caption_update' && msg.segmentId) {
           const existing = captionSegments.get(msg.segmentId);

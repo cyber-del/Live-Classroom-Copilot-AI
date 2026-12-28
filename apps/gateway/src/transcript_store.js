@@ -28,6 +28,7 @@ class TranscriptStore {
     const segmentId = `seg_${String(counter).padStart(5, '0')}`;
     const segment = {
       id: segmentId,
+      seq: counter,
       sessionId,
       startTimeMs: segmentData.startTimeMs || Date.now(),
       endTimeMs: segmentData.endTimeMs || Date.now(),
@@ -44,6 +45,10 @@ class TranscriptStore {
 
   getAllSegments(sessionId) {
     return this.sessions.get(sessionId) || [];
+  }
+
+  getSegmentsAfterSeq(sessionId, lastSeq) {
+    return this.getAllSegments(sessionId).filter(s => s.seq > lastSeq);
   }
 
   getSegmentById(sessionId, segmentId) {

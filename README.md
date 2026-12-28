@@ -90,6 +90,7 @@ flowchart TD
 1. **Audio Transduction Limits:** Requires the lecturer to wear a basic lapel/collar microphone; ambient desk mics in high-reverb lecture halls degrade ASR accuracy.
 2. **Visual Content Exclusion:** v0.1 does not parse blackboard chalk diagrams or screen slides (planned for v0.3).
 3. **No Individual Student Tracking:** By design, Klarity cannot provide individualized student progress reports across weeks (enforced to protect psychological safety).
+4. **In-Memory Lossless Resume:** WebSocket caption resume (`lastSeq` + `serverStartId`) works only while the server process stays running; a server restart issues a new `serverStartId` and resets client sequence state.
 
 ---
 

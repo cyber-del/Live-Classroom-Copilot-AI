@@ -45,6 +45,7 @@ async function run() {
 
       ws.on('message', (raw) => {
         const msg = JSON.parse(raw.toString());
+        if (msg.type === 'welcome') return;
         events.push(msg);
         if (events.length >= 2) {
           clearTimeout(timer);
