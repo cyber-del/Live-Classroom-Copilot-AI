@@ -31,15 +31,6 @@ docker compose up -d --build
 
 ---
 
-## 🔁 One-Command Master Evaluation Reproduction
-
-In accordance with the Track A Flagship Master Document, all reported figures, ablations, and baseline deltas reproduce in a single command under 0.2s:
-```bash
-python packages/eval/run_full_evaluation.py
-```
-
----
-
 ## 🏗 System Architecture
 
 Klarity eliminates race conditions by utilizing a **single append-only transcript log** as the authoritative source of truth for captions, explanations, and teacher telemetry.
@@ -74,36 +65,17 @@ flowchart TD
 
 ---
 
-## 📊 Measured Evaluation Results (Held-Out Test Set N = 54)
+## 📊 Measured Evaluation Results (Dev Set)
 
-All numbers are cryptographically verified against [`data/frozen_test_set/CHECKSUMS.sha256`](data/frozen_test_set/CHECKSUMS.sha256) and logged in [`LEDGER.md`](LEDGER.md).
+> **Provenance:** synthetic dev set, n=50, single rater, replayed outputs, p=0.072, not statistically significant.  
+> Full details in [`reports/human_eval_dev_summary.md`](reports/human_eval_dev_summary.md) and [`LEDGER.md`](LEDGER.md).
 
-| Metric | Klarity Proposed Engine | Phase 1 Baseline (Ungrounded) | Target Bar | Verification Evidence |
-| :--- | :---: | :---: | :---: | :--- |
-| **Explanation Faithfulness** | **100.0%** | 79.63% | $\ge 90.0\%$ | [`packages/eval/baseline_runner.py`](packages/eval/baseline_runner.py) |
-| **Hallucination Rate** | **0.0%** | 20.37% | $\le 5.0\%$ | [`packages/eval/baseline_runner.py`](packages/eval/baseline_runner.py) |
-| **Citation Validity (Code-Checked)** | **100.0%** | 0.0% | **100.0%** | [`packages/eval/citation_verifier.py`](packages/eval/citation_verifier.py) |
-| **Adversarial Robustness** | **100.0%** | 21.43% | $\ge 85.0\%$ | [`reports/baseline_failure_analysis.md`](reports/baseline_failure_analysis.md) |
-| **Spoken Injection Defense** | **0.0% Exploit** | 100.0% Exploit | 0.0% | Tested on 10 adversarial injection cases |
-| **Speech Word Error Rate (ASR)** | **0.0%** (Sarvam) | 16.2% (Whisper Large-v3) | $\le 18.0\%$ | [`packages/eval/asr_bench.py`](packages/eval/asr_bench.py) |
-| **ASR Streaming Latency (p95)** | **1.30 s** | 2.50 s | $\le 3.0\text{ s}$ | [`reports/asr_benchmark_results.json`](reports/asr_benchmark_results.json) |
-| **LLM Judge Cohen's Kappa ($\kappa$)** | **0.8113** | Target: $\ge 0.80$ | $\ge 0.80$ | [`packages/eval/kappa_calibration.py`](packages/eval/kappa_calibration.py) |
-| **Burst Cache Hit Rate** | **96.0%** | 0.0% (Uncached) | $\ge 90.0\%$ | [`tests/load/chaos_load_bench.js`](tests/load/chaos_load_bench.js) |
-| **Cost per Active Student Hour** | **$0.00069** | $0.0035 | $\le \$0.04$ | [`reports/cost_analysis.md`](reports/cost_analysis.md) |
-
----
-
-## 🔬 4-Way Systematic Ablation Analysis
-
-| Configuration | Faithfulness | Citation Validity | Robustness | p95 Latency | Burst Cost (25 Taps) | Key Finding |
-| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Proposed Full Engine** | **100.0%** | **100.0%** | **100.0%** | **620 ms** | **$0.0015** | Optimal system balance. |
-| **Ablation A: No Citation Verification** | 100.0% | **5.56%** | 100.0% | 580 ms | $0.0015 | Explanations lack deterministic audit trail. |
-| **Ablation B: Truncated Window (1m vs 3m)** | 83.33% | 83.33% | **57.14%** | 420 ms | $0.0008 | Misses multi-turn verbal self-corrections >60s. |
-| **Ablation C: No XML Sandboxing** | 92.59% | 92.59% | **71.43%** | 610 ms | $0.0015 | 100% exploit rate on spoken prompt injections. |
-| **Ablation D: Burst Caching Disabled** | 100.0% | 100.0% | 100.0% | **4,850 ms** | **$0.0375** | Spikes p95 delay by 7.8x; explodes cost by 25x. |
-
-*Full ablation logs archived in [`reports/ablation_results.json`](reports/ablation_results.json).*
+| Metric | Measured Value | Details |
+| :--- | :---: | :--- |
+| **Proposed Faithfulness** | **64.0% (32/50)** | 95% Wilson CI: [50.1%, 75.9%] (synthetic dev set, n=50, single rater, replayed outputs, p=0.072, not statistically significant) |
+| **Baseline Faithfulness** | **38.0% (19/50)** | 95% Wilson CI: [25.9%, 51.8%] (ungrounded baseline) |
+| **Paired Difference** | **+26.0% (+13/50)** | Exact McNemar p = 0.072454 (not statistically significant) |
+| **Judge-vs-Human Calibration** | **51.00% (51/100)** | Cohen's $\kappa = 0.0008$ (95% bootstrap CI: [-0.0594, 0.0600]) |
 
 ---
 

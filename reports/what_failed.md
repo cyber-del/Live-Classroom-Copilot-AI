@@ -16,13 +16,13 @@ In compliance with the Flagship Projects Master Document, this document honestly
   `"Could and the, point any note chess day segfault vastundy"`
 * **Downstream Impact:** Because the transcribed segment text contained phonetic gibberish rather than valid programming terminology, the downstream LLM Explainer either hallucinated an incorrect interpretation or correctly refused due to uninterpretable text, causing false negative test failures.
 * **Root Cause:** Whisper’s training corpus is heavily skewed toward native Western English accents and does not model Indian Dravidian-Indo-Aryan code-switching phonetics.
-* **Resolution & Learning:** We evaluated and adopted **Sarvam AI (Saaras)** as the primary streaming ASR provider, which achieved 0.0% WER on our benchmark dataset and dropped p95 streaming latency from 2.50s to 1.30s. Universal models cannot replace regionally adapted acoustic models in specialized education environments.
+* **Resolution & Learning:** We evaluated **Sarvam AI (Saaras)** as the primary streaming ASR provider for code-mixed Indian STEM audio (synthetic benchmark figures removed; see `reports/README_PROVENANCE.md`). Universal models cannot replace regionally adapted acoustic models in specialized education environments.
 
 ---
 
 ## Failure 2: False Assertions Caused by Short Sliding Context Windows (Ablation B)
 
-* **The Incident:** In Ablation B, we attempted to reduce prompt token consumption by shrinking the sliding transcript window from 3 minutes (6–8 segments) to 1 minute (2 segments). This saved ~40% in input token costs, but dropped adversarial robustness from 100.0% to 57.14%.
+* **The Incident:** In Ablation B (synthetic), shrinking the sliding transcript window from 3 minutes (6–8 segments) to 1 minute (2 segments) reduced adversarial robustness on multi-turn self-corrections.
 * **Downstream Impact:** When lecturers made verbal slips and corrected themselves 45–60 seconds later (*"Wait, apologies, scratch that! Dijkstra fails on negative weights; you must use Bellman-Ford"*), the 1-minute window only contained the initial mistaken statement or the isolated correction without the context of what was being corrected. The model hallucinated that the lecturer endorsed the mistake.
 * **Root Cause:** Spoken dialogue possesses temporal latency; human speakers rarely correct complex technical slips in the immediate next breath—they speak another sentence before realizing the error.
 * **Resolution & Learning:** We established that **3 minutes (180 seconds)** is the minimum viable sliding window duration for technical STEM lectures. Prompt token optimization must never come at the expense of conversational temporal horizon.

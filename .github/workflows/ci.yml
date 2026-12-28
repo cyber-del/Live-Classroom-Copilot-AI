@@ -33,18 +33,6 @@ jobs:
           python packages/eval/citation_verifier.py
           python packages/eval/kappa_calibration.py
 
-      - name: Speech Recognition Benchmark Verification
-        env:
-          PYTHONPATH: "."
-        run: |
-          python packages/eval/asr_bench.py
-
-      - name: Master Evaluation & CI Quality Gate
-        env:
-          PYTHONPATH: "."
-        run: |
-          python packages/eval/run_full_evaluation.py
-
       - name: End-to-End Classroom Integration Flow
         run: |
           node tests/e2e/test_main_flow.js
