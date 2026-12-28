@@ -255,21 +255,43 @@
       }
     }
 
+    let captionWs = null;
+    let captionReconnectTimer = null;
+
     function connectCaptionStream(sessionId) {
-      if (sseSource) sseSource.close();
+      if (captionReconnectTimer) {
+        clearTimeout(captionReconnectTimer);
+        captionReconnectTimer = null;
+      }
+      if (captionWs) {
+        captionWs.onclose = null;
+        captionWs.close();
+      }
       const streamDiv = document.getElementById('caption-stream');
       streamDiv.innerHTML = '';
 
-      sseSource = new EventSource(`/api/sessions/${sessionId}/captions?token=${studentToken}`);
-      sseSource.addEventListener('caption', (e) => {
-        const seg = JSON.parse(e.data);
-        const item = document.createElement('div');
-        item.className = 'caption-item';
-        item.id = 'dom-' + seg.id;
-        item.innerHTML = `<span class="caption-id">[${seg.id}]</span><span class="caption-text">${seg.text}</span>`;
-        streamDiv.appendChild(item);
-        streamDiv.scrollTop = streamDiv.scrollHeight;
-      });
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProto}//${location.host}/ws/captions?sessionId=${encodeURIComponent(sessionId)}&token=${encodeURIComponent(studentToken)}`;
+      captionWs = new WebSocket(wsUrl);
+
+      captionWs.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === 'caption' && msg.segment) {
+          const seg = msg.segment;
+          const item = document.createElement('div');
+          item.className = 'caption-item';
+          item.id = 'dom-' + seg.id;
+          item.innerHTML = `<span class="caption-id">[${seg.id}]</span><span class="caption-text">${seg.text}</span>`;
+          streamDiv.appendChild(item);
+          streamDiv.scrollTop = streamDiv.scrollHeight;
+        }
+      };
+
+      captionWs.onclose = () => {
+        if (currentSessionId === sessionId) {
+          captionReconnectTimer = setTimeout(() => connectCaptionStream(sessionId), 2000);
+        }
+      };
     }
 
     function connectTelemetryStream(sessionId) {

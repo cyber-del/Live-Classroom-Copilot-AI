@@ -10,6 +10,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
 
 const { TranscriptStore } = require('./transcript_store');
 const { ConfusionAggregator } = require('./confusion_aggregator');
@@ -29,8 +30,9 @@ const explainerEngine = new ExplainerEngine();
 const metricsCollector = new MetricsCollector();
 const rateLimiter = new RateLimiter(4, 60); // max 4 taps per student per 60s window
 
-// Active SSE Connections: Map<sessionId, Set<http.ServerResponse>>
-const captionClients = new Map();
+// Active WebSocket Caption Connections: Map<sessionId, Set<WebSocket>>
+const captionWsClients = new Map();
+// Active SSE Telemetry Connections: Map<sessionId, Set<http.ServerResponse>>
 const telemetryClients = new Map();
 
 // Active Sessions: Map<sessionId, SessionMetadata>
@@ -57,6 +59,24 @@ function broadcastSSE(clientsMap, sessionId, eventName, data) {
       res.write(payload);
     } catch (e) {
       clients.delete(res);
+    }
+  }
+}
+
+function broadcastCaptionWS(sessionId, message) {
+  const clients = captionWsClients.get(sessionId);
+  if (!clients || clients.size === 0) return;
+
+  const payload = JSON.stringify(message);
+  for (const ws of clients) {
+    if (ws.readyState === 1) { // WebSocket.OPEN
+      try {
+        ws.send(payload);
+      } catch (e) {
+        clients.delete(ws);
+      }
+    } else {
+      clients.delete(ws);
     }
   }
 }
@@ -223,8 +243,8 @@ const server = http.createServer(async (req, res) => {
 
       const segment = transcriptStore.appendSegment(sessionId, body);
 
-      // Broadcast new segment to all connected student caption streams
-      broadcastSSE(captionClients, sessionId, 'caption', segment);
+      // Broadcast new segment to all connected student caption WebSockets
+      broadcastCaptionWS(sessionId, { type: 'caption', segment });
 
       return sendJson(res, 201, { success: true, segment });
     }
@@ -328,47 +348,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ------------------------------------------------------------------------
-    // REAL-TIME SSE STREAMING ENDPOINTS
+    // REAL-TIME SSE TELEMETRY ENDPOINT
     // ------------------------------------------------------------------------
-
-    // Live Captions Stream for Students
-    if (method === 'GET' && pathname.match(/^\/api\/sessions\/([^\/]+)\/captions$/)) {
-      const sessionId = pathname.split('/')[3];
-      if (!activeSessions.has(sessionId)) {
-        return sendJson(res, 404, { error: 'Session not found' });
-      }
-
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*'
-      });
-      res.write(': connected\n\n');
-
-      if (!captionClients.has(sessionId)) {
-        captionClients.set(sessionId, new Set());
-      }
-      captionClients.get(sessionId).add(res);
-
-      // Register student participant
-      const studentToken = parsedUrl.searchParams.get('token') || crypto.randomUUID();
-      confusionAggregator.registerParticipant(sessionId, studentToken);
-
-      // Send backlog of recent segments
-      const recent = transcriptStore.getSlidingWindow(sessionId, 180000, 10);
-      for (const seg of recent) {
-        res.write(`event: caption\ndata: ${JSON.stringify(seg)}\n\n`);
-      }
-
-      req.on('close', () => {
-        if (captionClients.has(sessionId)) {
-          captionClients.get(sessionId).delete(res);
-        }
-        confusionAggregator.removeParticipant(sessionId, studentToken);
-      });
-      return;
-    }
 
     // Live Telemetry Stream for Lecturer
     if (method === 'GET' && pathname.match(/^\/api\/sessions\/([^\/]+)\/telemetry$/)) {
@@ -431,26 +412,46 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// Minimal RFC 6455 WebSocket Upgrade Support
+// Real WebSocket Server for Live Captions
+const wss = new WebSocketServer({ noServer: true });
+
+wss.on('connection', (ws, req) => {
+  const parsedUrl = new URL(req.url, 'http://localhost');
+  const sessionId = parsedUrl.searchParams.get('sessionId');
+  const studentToken = parsedUrl.searchParams.get('token') || crypto.randomUUID();
+
+  if (!sessionId || !activeSessions.has(sessionId)) {
+    ws.close(4004, 'Session not found');
+    return;
+  }
+
+  if (!captionWsClients.has(sessionId)) {
+    captionWsClients.set(sessionId, new Set());
+  }
+  captionWsClients.get(sessionId).add(ws);
+  confusionAggregator.registerParticipant(sessionId, studentToken);
+
+  // Send backlog of recent segments
+  const recent = transcriptStore.getSlidingWindow(sessionId, 180000, 10);
+  for (const seg of recent) {
+    if (ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'caption', segment: seg }));
+    }
+  }
+
+  ws.on('close', () => {
+    if (captionWsClients.has(sessionId)) {
+      captionWsClients.get(sessionId).delete(ws);
+    }
+    confusionAggregator.removeParticipant(sessionId, studentToken);
+  });
+});
+
 server.on('upgrade', (req, socket, head) => {
   const parsedUrl = new URL(req.url, 'http://localhost');
-  if (parsedUrl.pathname === '/ws') {
-    const key = req.headers['sec-websocket-key'];
-    const acceptKey = crypto.createHash('sha1')
-      .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
-      .digest('base64');
-
-    const responseHeaders = [
-      'HTTP/1.1 101 Switching Protocols',
-      'Upgrade: websocket',
-      'Connection: Upgrade',
-      `Sec-WebSocket-Accept: ${acceptKey}`
-    ];
-    socket.write(responseHeaders.join('\r\n') + '\r\n\r\n');
-
-    // Echo/ping frame to keep connection active
-    socket.on('data', (buffer) => {
-      // Simple pong / data acknowledge
+  if (parsedUrl.pathname === '/ws/captions') {
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
     });
   } else {
     socket.destroy();
